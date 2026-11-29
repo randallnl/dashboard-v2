@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -23,32 +24,43 @@
 		{#if data.links.length}
 			<nav class="quick-links-list" aria-label="Featured Queerlective links">
 				{#each data.links as link (link.id)}
-					{#if link.url}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-						<a href={link.url} target="_blank" rel="noreferrer">
-							{#if link.image}<img src={link.image} alt="" />{:else}<span
-									class="quick-links-image"
-									aria-hidden="true">↗</span
-								>{/if}
-							<span
-								><strong>{link.title}</strong>{#if link.description}<small>{link.description}</small
-									>{/if}</span
+					<div>
+						{#if link.url}
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+							<a class="quick-link-card" href={link.url} target="_blank" rel="noreferrer">
+								{#if link.image}<img src={link.image} alt="" />{:else}<span
+										class="quick-links-image"
+										aria-hidden="true">↗</span
+									>{/if}
+								<span
+									><strong>{link.title}</strong>{#if link.description}<small
+											>{link.description}</small
+										>{/if}</span
+								>
+								<span class="quick-links-arrow" aria-hidden="true">↗</span>
+							</a>
+						{:else}
+							<div class="quick-link-card unavailable">
+								{#if link.image}<img src={link.image} alt="" />{:else}<span
+										class="quick-links-image"
+										aria-hidden="true">↗</span
+									>{/if}
+								<span
+									><strong>{link.title}</strong>{#if link.description}<small
+											>{link.description}</small
+										>{/if}</span
+								>
+								<span class="quick-links-pending">Link coming soon</span>
+							</div>
+						{/if}
+						{#if data.viewerCapabilities?.isAdmin && !data.isViewingAs}
+							<a
+								class="project-details-shortcut"
+								href={resolve('/items/[source]/[id]', { source: 'project', id: link.id })}
+								aria-label={`Project details for ${link.title}`}>Project details</a
 							>
-							<span class="quick-links-arrow" aria-hidden="true">↗</span>
-						</a>
-					{:else}
-						<div class="quick-link-card unavailable">
-							{#if link.image}<img src={link.image} alt="" />{:else}<span
-									class="quick-links-image"
-									aria-hidden="true">↗</span
-								>{/if}
-							<span
-								><strong>{link.title}</strong>{#if link.description}<small>{link.description}</small
-									>{/if}</span
-							>
-							<span class="quick-links-pending">Link coming soon</span>
-						</div>
-					{/if}
+						{/if}
+					</div>
 				{/each}
 			</nav>
 		{:else}
@@ -56,3 +68,14 @@
 		{/if}
 	</section>
 </main>
+
+<style>
+	.project-details-shortcut {
+		display: inline-block;
+		margin: 0.25rem 0 0 0.75rem;
+		padding: 0.25rem;
+		color: inherit;
+		font-size: 0.875rem;
+		text-decoration: underline;
+	}
+</style>

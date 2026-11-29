@@ -40,6 +40,13 @@ interaction-response window without giving Discord access to Monday.com.
 
    Omit `DISCORD_GUILD_ID` only when you are ready to register it globally.
 
+## Publishing project events
+
+Store the existing bot token as the encrypted secret `DISCORD_BOT_TOKEN` on the
+`dashboard-v2` Worker. Give the bot access to the configured CoLab channel and the
+server-level **Create Events** permission. Project details uses that channel to
+identify the destination server unless `DISCORD_GUILD_ID` explicitly overrides it.
+
 ## Local development
 
 Copy the public key and channel ID to `.dev.vars`; both are required for the

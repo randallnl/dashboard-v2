@@ -5,10 +5,44 @@ import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals, platform }) => {
 	const context = await loadMemberContext({ session: locals.session, env: platform?.env });
-	const readKeys = await new NotificationRepository(platform!.env.DB).listReadKeys(
-		context.member.id
-	);
-	return json({ readKeys }, { headers: { 'cache-control': 'private, no-store' } });
+	const env = platform!.env;
+	const repository = new NotificationRepository(env.DB);
+	const today = new Intl.DateTimeFormat('en-CA', {
+		timeZone: 'America/New_York',
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit'
+	}).format(new Date());
+	const [readKeys, events] = await Promise.all([
+		repository.listReadKeys(context.member.id),
+		context.capabilities.isAdmin && !context.isViewingAs
+			? repository.listEventCleanup(today, env.SHOPIFY_EVENTS_BLOG_HANDLE || 'upcoming-events')
+			: []
+	]);
+	const cleanup = events.flatMap((event) => {
+		const notices = [];
+		if (event.onLinks)
+			notices.push({
+				id: `cleanup-links:${event.id}-${event.eventDate}`,
+				kind: 'project',
+				title: event.title,
+				detail: 'Remove this past event from Queerlective Links.',
+				href: `/items/project/${encodeURIComponent(event.id)}`,
+				action: 'Open project'
+			});
+		const article = event.articleId?.match(/^gid:\/\/shopify\/Article\/(\d+)$/u);
+		if (article)
+			notices.push({
+				id: `cleanup-blog:${event.id}-${event.eventDate}`,
+				kind: 'project',
+				title: event.title,
+				detail: 'Move this article from Upcoming Events to Past Events.',
+				href: `https://admin.shopify.com/store/${encodeURIComponent((env.SHOPIFY_STORE_DOMAIN || 'queerlective.myshopify.com').replace(/^https?:\/\//, '').split('.')[0])}/content/articles/${article[1]}`,
+				action: 'Open Shopify article'
+			});
+		return notices;
+	});
+	return json({ readKeys, cleanup }, { headers: { 'cache-control': 'private, no-store' } });
 };
 
 export const POST: RequestHandler = async ({ request, locals, platform }) => {
@@ -20,7 +54,8 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		: typeof body?.key === 'string'
 			? [body.key.trim()]
 			: [];
-	const validKey = /^(?:vote|shift|project|community|opportunity):[\w-]+$/u;
+	const validKey =
+		/^(?:vote|shift|project|community|opportunity|cleanup-links|cleanup-blog):[\w-]+$/u;
 	if (keys.length === 0 || keys.length > 25 || keys.some((key) => !validKey.test(key))) {
 		error(400, 'A valid notification is required.');
 	}

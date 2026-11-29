@@ -5,7 +5,7 @@
 	type EligibleVote = Vote & { hasVoted: boolean };
 	type Notice = {
 		id: string;
-	kind: 'vote' | 'shift' | 'project';
+		kind: 'vote' | 'shift' | 'project';
 		title: string;
 		detail: string;
 		href: string;
@@ -26,6 +26,7 @@
 
 	let open = $state(false);
 	let pendingVotes = $state<EligibleVote[]>([]);
+	let cleanup = $state<Notice[]>([]);
 	let votesLoading = $state(false);
 	let readsLoading = $state(true);
 	let readKeys = $state<Set<string>>(new Set());
@@ -35,7 +36,7 @@
 	let notificationCenter: HTMLDivElement;
 
 	const notices = $derived.by(() => {
-		const items: Notice[] = [];
+		const items: Notice[] = [...cleanup];
 		for (const vote of pendingVotes.slice(0, 3)) {
 			items.push({
 				id: `vote:${vote.id}`,
@@ -100,8 +101,11 @@
 	async function loadReadKeys() {
 		try {
 			const response = await fetch('/api/notifications/read');
-			const result = (await response.json()) as { readKeys?: string[] };
-			if (response.ok) readKeys = new Set(result.readKeys ?? []);
+			const result = (await response.json()) as { readKeys?: string[]; cleanup?: Notice[] };
+			if (response.ok) {
+				readKeys = new Set(result.readKeys ?? []);
+				cleanup = result.cleanup ?? [];
+			}
 		} finally {
 			readsLoading = false;
 		}
@@ -132,12 +136,14 @@
 		markingAllRead = true;
 		readMessage = '';
 		try {
-			const response = await fetch('/api/notifications/read', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ keys })
-			});
-			if (!response.ok) throw new Error('Could not mark all notifications as read.');
+			for (let start = 0; start < keys.length; start += 25) {
+				const response = await fetch('/api/notifications/read', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ keys: keys.slice(start, start + 25) })
+				});
+				if (!response.ok) throw new Error('Could not mark all notifications as read.');
+			}
 			readKeys = new Set([...readKeys, ...keys]);
 		} catch (cause) {
 			readMessage =
@@ -174,7 +180,10 @@
 		aria-label={`Open notifications${unreadCount ? `, ${unreadCount} unread` : ''}`}
 		aria-expanded={open}
 		aria-controls="notification-panel"
-		onclick={() => (open = !open)}
+		onclick={() => {
+			open = !open;
+			if (open) void loadReadKeys();
+		}}
 	>
 		<span aria-hidden="true">●</span>
 		{#if unreadCount}<strong>{unreadCount > 9 ? '9+' : unreadCount}</strong>{/if}

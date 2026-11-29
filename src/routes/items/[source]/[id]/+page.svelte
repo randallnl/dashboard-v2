@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DiscordEventPublisher from '$lib/components/DiscordEventPublisher.svelte';
 	import { projectPhotoPath, canDisplayProjectPhoto } from '$lib/project-photo';
 	let savingPoster = $state(false);
 	let posterMessage = $state('');
@@ -1146,6 +1147,12 @@
 										>Open Shopify event post ↗</a
 									>
 								{/if}
+								{#if data.canEdit && data.record.source === 'project'}
+									{#key data.record.id}
+										<DiscordEventPublisher projectId={data.record.id} startDate={recordDate}
+											endDate={recordEndDate} location={recordLocation} existingUrl={data.discordUrl} pending={data.discordPending} />
+									{/key}
+								{/if}
 							</div>
 							{#if quickLinkMessage}<p class="project-quick-link-message" role="status">
 									{quickLinkMessage}
@@ -1257,7 +1264,19 @@
 								{/if}
 							</div>
 							<div>
-								<label><span>Status</span><input bind:value={editStatus} /></label>
+								<label>
+									<span>Status</span>
+									{#if data.record.source === 'project'}
+										<select bind:value={editStatus}>
+											<option value="">Not set</option>
+											{#each projectStatusOptions as status (status)}
+												<option value={status}>{status}</option>
+											{/each}
+										</select>
+									{:else}
+										<input bind:value={editStatus} />
+									{/if}
+								</label>
 								{#if data.record.source === 'project'}
 									<label><span>Location</span><input bind:value={editLocation} /></label>
 								{/if}

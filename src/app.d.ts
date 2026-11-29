@@ -10,6 +10,8 @@ import type { AuthenticatedSession } from '$lib/server/auth/types';
 
 declare global {
 	interface Env {
+		DISCORD_BOT_TOKEN?: string;
+		DISCORD_GUILD_ID?: string;
 		COLAB_DISCORD_PUBLIC_KEY: string;
 		COLAB_DISCORD_CHANNEL_ID: string;
 		CALENDAR_CAMPAIGN_ASSETS?: R2Bucket;

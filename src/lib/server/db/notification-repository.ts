@@ -3,6 +3,31 @@ import type { Database } from './types';
 export class NotificationRepository {
 	constructor(private readonly db: Database) {}
 
+	async listEventCleanup(today: string, upcomingBlog: string) {
+		const result = await this.db
+			.prepare(
+				`
+			SELECT e.id, e.title, coalesce(nullif(e.end_date_value, ''), e.date_value) AS eventDate,
+			       q.project_id IS NOT NULL AS onLinks, p.article_id AS articleId
+			FROM project_event_records e
+			LEFT JOIN project_quick_links q ON q.project_id = e.id
+			LEFT JOIN project_shopify_event_posts p ON p.project_id = e.id AND p.blog_handle = ?2
+			WHERE e.source = 'project' AND (q.project_id IS NOT NULL OR p.article_id IS NOT NULL)
+			  AND date(coalesce(nullif(e.end_date_value, ''), e.date_value), '+2 days') <= ?1
+			ORDER BY eventDate DESC, e.id
+		`
+			)
+			.bind(today, upcomingBlog)
+			.all<{
+				id: string;
+				title: string;
+				eventDate: string;
+				onLinks: number;
+				articleId: string | null;
+			}>();
+		return result.results;
+	}
+
 	async listReadKeys(memberId: string): Promise<string[]> {
 		const result = await this.db
 			.prepare(

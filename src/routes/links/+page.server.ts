@@ -15,7 +15,8 @@ function httpUrl(value: unknown): string {
 	}
 }
 
-export const load: PageServerLoad = async ({ platform }) => {
+export const load: PageServerLoad = async ({ platform, setHeaders }) => {
+	setHeaders({ 'cache-control': 'private, no-store' });
 	const records = await new QuickLinkRepository(platform!.env.DB).listPublishedProjects();
 	return {
 		links: records.map((project) => ({

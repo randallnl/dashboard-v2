@@ -10239,7 +10239,6 @@ h2 {
 	gap: 0.8rem;
 }
 
-.quick-links-list a,
 .quick-link-card {
 	display: grid;
 	grid-template-columns: 4.5rem minmax(0, 1fr) auto;
@@ -10258,7 +10257,7 @@ h2 {
 		box-shadow 160ms ease;
 }
 
-.quick-links-list a:hover {
+.quick-links-list a.quick-link-card:hover {
 	transform: translateY(-2px);
 	box-shadow: 0 0.7rem 1.5rem rgb(23 37 30 / 15%);
 }
