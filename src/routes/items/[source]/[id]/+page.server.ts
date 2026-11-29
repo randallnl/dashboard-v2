@@ -86,7 +86,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 			: null;
 	const host = await new HostRepository(db).find(record.source, record.id);
 	const discord = source === 'project' && canEdit
-		? await db.prepare('SELECT guild_id,event_id FROM project_discord_events WHERE project_id=?').bind(record.id).first<{guild_id:string; event_id:string|null}>()
+		? await db.prepare('SELECT guild_id,event_id,announcement_id FROM project_discord_events WHERE project_id=?').bind(record.id).first<{guild_id:string; event_id:string|null; announcement_id:string|null}>()
 		: null;
 	const memberRepository = new MemberRepository(db);
 	const driveRepository = new ProjectDriveRepository(db);
@@ -193,6 +193,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		quickLinkIncluded,
 		shopifyEventPost,
 		discordUrl: discord?.event_id ? `https://discord.com/events/${discord.guild_id}/${discord.event_id}` : '',
+		discordAnnounced: !!discord?.announcement_id,
 		discordPending: !!discord && !discord.event_id,
 		projectStatusOptions,
 		projectDriveFolder,
