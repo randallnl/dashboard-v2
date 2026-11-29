@@ -81,7 +81,10 @@ export class ProjectEventRepository {
 					location = excluded.location,
 					owner = excluded.owner,
 					admin_only = excluded.admin_only,
-					record_json = excluded.record_json,
+					record_json = CASE WHEN json_extract(project_event_records.record_json, '$.selectedPosterFileId') IS NOT NULL
+						THEN json_set(excluded.record_json, '$.selectedPosterFileId', json_extract(project_event_records.record_json, '$.selectedPosterFileId'),
+							'$.posterUrl', json_extract(project_event_records.record_json, '$.posterUrl'))
+						ELSE excluded.record_json END,
 					synced_at = excluded.synced_at`
 			)
 			.bind(

@@ -1,3 +1,4 @@
+import { canDisplayProjectPhoto } from './lib/project-photo';
 import { OPERATIONS_DOCUMENT_ROOT } from './lib/drive-libraries';
 import { CommentRepository } from './lib/server/db/comment-repository';
 import { recordProjectDriveUploadActivity } from './lib/server/project-drive/activity';
@@ -849,6 +850,23 @@ async function health(env: DriveSyncEnv): Promise<Response> {
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
+		const imagePath = new URL(request.url).pathname.match(/^\/project-image\/(\d+)\/([\w-]+)$/u);
+		if (request.method === 'GET' && imagePath) {
+			const file = await env.DB.prepare(
+				"SELECT folder_id FROM project_drive_files WHERE source = 'project' AND project_id = ? AND id = ?"
+			).bind(imagePath[1], imagePath[2]).first<{ folder_id: string }>();
+			if (!file) return new Response(null, { status: 404 });
+			const token = await accessToken(JSON.parse(env.GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON));
+			const headers = { authorization: `Bearer ${token}` };
+			const base = `https://www.googleapis.com/drive/v3/files/${imagePath[2]}?supportsAllDrives=true`;
+			const metadata = await fetch(base + '&fields=parents,trashed,mimeType', { headers });
+			if (!metadata.ok) return new Response(null, { status: 404 });
+			const info = await metadata.json() as { parents?: string[]; trashed: boolean; mimeType: string };
+			if (info.trashed || !info.parents?.includes(file.folder_id) || !canDisplayProjectPhoto(info.mimeType))
+				return new Response(null, { status: 404 });
+			const media = await fetch(base + '&alt=media', { headers });
+			return media.ok ? new Response(media.body, { headers: { 'content-type': info.mimeType } }) : new Response(null, { status: 502 });
+		}
 		if (request.method === 'POST' && new URL(request.url).pathname === '/receipt-attachments') {
 			return receiveReceiptAttachment(request, env);
 		}

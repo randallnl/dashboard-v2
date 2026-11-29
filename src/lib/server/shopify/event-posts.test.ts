@@ -68,6 +68,31 @@ describe('Shopify event posts', () => {
 			.fn()
 			.mockResolvedValueOnce(
 				new Response(
+					JSON.stringify({ access_token: 'shopify-token', scope: 'write_content', expires_in: 86399 }),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						data: {
+							metafieldDefinitions: {
+								nodes: [
+									{
+										name: 'Registration link',
+										namespace: 'custom',
+										key: 'registration_link',
+										type: { name: 'url' }
+									}
+								]
+							}
+						}
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
 					JSON.stringify({ data: { blogs: { nodes: [{ id: 'gid://shopify/Blog/1', handle: 'upcoming-events' }] } } }),
 					{ status: 200 }
 				)
@@ -89,7 +114,7 @@ describe('Shopify event posts', () => {
 
 		await expect(
 			publishShopifyEventPost({
-				env: { SHOPIFY_ADMIN_ACCESS_TOKEN: 'shopify-token' },
+				env: { SHOPIFY_CLIENT_ID: 'client-id', SHOPIFY_CLIENT_SECRET: 'client-secret' },
 				event: event(),
 				existing: null,
 				memberId: 'member-1',
@@ -106,16 +131,83 @@ describe('Shopify event posts', () => {
 			updatedAt: '2026-11-19T18:00:00.000Z'
 		});
 
-		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(fetchMock).toHaveBeenCalledTimes(4);
+		expect(fetchMock).toHaveBeenNthCalledWith(
+			1,
+			'https://queerlective.myshopify.com/admin/oauth/access_token',
+			expect.objectContaining({
+				headers: expect.objectContaining({ 'content-type': 'application/x-www-form-urlencoded' })
+			})
+		);
+		const tokenRequest = fetchMock.mock.calls[0][1] as RequestInit;
+		expect(tokenRequest.body).toBe(
+			'grant_type=client_credentials&client_id=client-id&client_secret=client-secret'
+		);
+		expect(fetchMock).toHaveBeenNthCalledWith(
+			2,
+			'https://queerlective.myshopify.com/admin/api/2026-10/graphql.json',
+			expect.objectContaining({
+				body: expect.stringContaining('FindRegistrationLinkMetafield')
+			})
+		);
 		expect(fetchMock).toHaveBeenLastCalledWith(
 			'https://queerlective.myshopify.com/admin/api/2026-10/graphql.json',
 			expect.objectContaining({
 				headers: expect.objectContaining({ 'X-Shopify-Access-Token': 'shopify-token' })
 			})
 		);
-		const secondRequest = fetchMock.mock.calls[1][1] as RequestInit;
-		expect(secondRequest.body).toContain('CreateEventArticle');
-		expect(secondRequest.body).toContain('gid://shopify/Blog/1');
-		expect(secondRequest.body).toContain('Queerlective');
+		const createRequest = fetchMock.mock.calls[3][1] as RequestInit;
+		expect(createRequest.body).toContain('CreateEventArticle');
+		expect(createRequest.body).toContain('gid://shopify/Blog/1');
+		expect(createRequest.body).toContain('Queerlective');
+		expect(createRequest.body).toContain('event-w-registration');
+		expect(createRequest.body).toContain('registration_link');
+		expect(createRequest.body).toContain('https://example.com/register');
+	});
+
+	it('uses the no-registration article template when an event has no registration link', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ access_token: 'shopify-token', expires_in: 86399 }), {
+					status: 200
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({ data: { blogs: { nodes: [{ id: 'gid://shopify/Blog/1', handle: 'upcoming-events' }] } } }),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						data: {
+							articleCreate: {
+								article: { id: 'gid://shopify/Article/5', handle: 'drop-in-craft-night' },
+								userErrors: []
+							}
+						}
+					}),
+					{ status: 200 }
+				)
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		await publishShopifyEventPost({
+			env: { SHOPIFY_CLIENT_ID: 'client-id', SHOPIFY_CLIENT_SECRET: 'client-secret' },
+			event: event({
+				title: 'Drop-in craft night',
+				record: { description: 'Come make something.' }
+			}),
+			existing: null,
+			memberId: 'member-1',
+			now: '2026-11-20T15:00:00.000Z'
+		});
+
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+		const createRequest = fetchMock.mock.calls[2][1] as RequestInit;
+		expect(createRequest.body).toContain('events-no-registration');
+		expect(createRequest.body).not.toContain('metafields');
 	});
 });

@@ -8,7 +8,8 @@
 			project_created: 'New project',
 			project_changed: 'Project change',
 			comment: 'Comment',
-			monday_update: 'Monday update'
+			monday_update: 'Monday update',
+			task_comment: 'Task comment'
 		}[activity.kind];
 	}
 
@@ -40,7 +41,13 @@
 	{#if activities.length}
 		<ol>
 			{#each activities as activity (activity.id)}
-				<li class:comment={activity.kind === 'comment' || activity.kind === 'monday_update'}>
+				<li
+					class:comment={
+						activity.kind === 'comment' ||
+						activity.kind === 'monday_update' ||
+						activity.kind === 'task_comment'
+					}
+				>
 					<span class="admin-activity-kind">{label(activity)}</span>
 					<div>
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
@@ -57,8 +64,8 @@
 		</ol>
 	{:else}
 		<p class="admin-activity-empty">
-			No recent project activity yet. New projects, edits, and comments will appear here as they
-			happen.
+			No recent project activity yet. New projects, edits, project comments, and task comments
+			will appear here as they happen.
 		</p>
 	{/if}
 </section>

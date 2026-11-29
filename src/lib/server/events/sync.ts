@@ -1,10 +1,15 @@
 import { CommentRepository, ProjectEventRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { EventDirectory, type MondayItemUpdate } from '$lib/server/monday/events';
+import { refreshPublishedShopifyEventPost } from '$lib/server/shopify/published-event-sync';
+import type { ShopifyEventPostEnv } from '$lib/server/shopify/event-posts';
 import type { ProjectEventRecord, ProjectEventSource } from '$lib/types/domain';
 
 type Source = { list(): Promise<ProjectEventRecord[]> };
-type Store = { upsert(event: ProjectEventRecord): Promise<void> };
+type Store = {
+	upsert(event: ProjectEventRecord): Promise<void>;
+	findById?(source: ProjectEventSource, id: string): Promise<ProjectEventRecord | null>;
+};
 type CommentStore = {
 	upsertMondayUpdate(input: {
 		updateId: string;
@@ -32,16 +37,33 @@ function updatesFrom(record: Record<string, unknown>): MondayItemUpdate[] {
 	);
 }
 
-export async function syncEvents(source: Source, store: Store, comments?: CommentStore) {
+type AfterSync = (input: {
+	previous: ProjectEventRecord | null;
+	event: ProjectEventRecord;
+}) => Promise<void>;
+
+export async function syncEvents(
+	source: Source,
+	store: Store,
+	comments?: CommentStore,
+	afterSync?: AfterSync
+) {
 	const events = await source.list();
 	let count = 0;
 	let failed = 0;
 	let commentCount = 0;
 	for (const event of events) {
 		try {
+			const previous = store.findById
+				? await store.findById(event.source, event.id)
+				: null;
 			const sourceRecord = event.record ?? {};
 			const updates = updatesFrom(sourceRecord);
 			const record = { ...sourceRecord };
+			if (previous?.record.selectedPosterFileId) {
+				record.selectedPosterFileId = previous.record.selectedPosterFileId;
+				record.posterUrl = previous.record.posterUrl;
+			}
 			delete record._mondayUpdates;
 			await store.upsert({ ...event, record });
 			if (comments) {
@@ -59,6 +81,19 @@ export async function syncEvents(source: Source, store: Store, comments?: Commen
 					) {
 						commentCount += 1;
 					}
+				}
+			}
+			if (afterSync) {
+				try {
+					await afterSync({ previous, event: { ...event, record } });
+				} catch (cause) {
+					console.error(
+						JSON.stringify({
+							event: 'shopify_event_post_auto_update_failed',
+							projectId: event.id,
+							message: cause instanceof Error ? cause.message : 'Unknown error'
+						})
+					);
 				}
 			}
 			count += 1;
@@ -82,21 +117,34 @@ export async function syncEvents(source: Source, store: Store, comments?: Commen
 	};
 }
 
-export async function syncEventsFromMonday(env: Pick<Env, 'DB' | 'MONDAY_API_TOKEN'>) {
+type ProjectSyncEnv = Pick<Env, 'DB' | 'MONDAY_API_TOKEN'> & ShopifyEventPostEnv;
+
+function publishedPostSync(env: ProjectSyncEnv): AfterSync | undefined {
+	if (!env.SHOPIFY_CLIENT_ID || !env.SHOPIFY_CLIENT_SECRET) return undefined;
+	return async ({ previous, event }) => {
+		await refreshPublishedShopifyEventPost({ env, previous, event });
+	};
+}
+
+export async function syncEventsFromMonday(env: ProjectSyncEnv) {
 	const token = await mondayToken(env.MONDAY_API_TOKEN);
+	const repository = new ProjectEventRepository(env.DB);
 	return syncEvents(
 		new EventDirectory(new MondayClient(token)),
-		new ProjectEventRepository(env.DB),
-		new CommentRepository(env.DB)
+		repository,
+		new CommentRepository(env.DB),
+		publishedPostSync(env)
 	);
 }
 
-export async function syncProjectEventsFromMonday(env: Pick<Env, 'DB' | 'MONDAY_API_TOKEN'>) {
+export async function syncProjectEventsFromMonday(env: ProjectSyncEnv) {
 	const token = await mondayToken(env.MONDAY_API_TOKEN);
 	const directory = new EventDirectory(new MondayClient(token));
+	const repository = new ProjectEventRepository(env.DB);
 	return syncEvents(
 		{ list: () => directory.listProjects() },
-		new ProjectEventRepository(env.DB),
-		new CommentRepository(env.DB)
+		repository,
+		new CommentRepository(env.DB),
+		publishedPostSync(env)
 	);
 }

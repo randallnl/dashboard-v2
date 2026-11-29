@@ -50,14 +50,28 @@ Required production bindings:
 ### Shopify event publishing
 
 The project-details page can publish or update an event post in the Shopify
-`upcoming-events` blog. Create a Shopify custom app for the Queerlective store,
-give it the `read_content` and `write_content` Admin API scopes, install it, and
-save its Admin API access token as the Worker secret
-`SHOPIFY_ADMIN_ACCESS_TOKEN`. The dashboard defaults to
+`upcoming-events` blog. Create and install a Shopify custom app for the
+Queerlective store with the `write_content` and `read_products` Admin API scopes. Save its Client ID
+and Client Secret as the Worker secrets `SHOPIFY_CLIENT_ID` and
+`SHOPIFY_CLIENT_SECRET`; the dashboard uses Shopify's client-credentials flow
+to request an access token when it publishes. The dashboard defaults to
 `queerlective.myshopify.com`, `upcoming-events`, and
 `https://queerlective.com`; override those with the optional
 `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_EVENTS_BLOG_HANDLE`, and
 `SHOPIFY_STOREFRONT_URL` variables if needed.
+
+Published event articles use the `event-w-registration` template when the
+project has a valid registration URL, and `events-no-registration` otherwise.
+For registered events, Shopify must have an Article metafield definition named
+`Registration link` with the URL content type; the dashboard resolves its
+namespace and key automatically and writes the project registration URL to it.
+
+The CoLab retail page uses `read_products` to import products created in Shopify
+into vendor-grouped retail intake checklists. In the Shopify Dev Dashboard, add
+that scope to the app version, release it, and approve the new permission for
+the store before using **Sync new Shopify products**. Repeated syncs are safe:
+already-imported Shopify products are skipped, while matching Faire email line
+items are linked rather than duplicated.
 
 After changing the binding configuration, regenerate types:
 

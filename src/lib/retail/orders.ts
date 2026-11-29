@@ -8,10 +8,14 @@ export const RETAIL_STEPS = [
 ] as const;
 
 export type RetailProduct = {
+	position?: number;
 	name: string;
 	quantity: number;
 	unit_price: string;
 	thumbnail_url: string;
+	external_product_id?: string;
+	source?: 'faire' | 'shopify' | 'manual';
+	product_created_at?: string;
 };
 
 export type RetailWorkInstruction = {
@@ -27,11 +31,14 @@ export type RetailOrder = {
 	id: string;
 	title: string;
 	brand: string;
+	source: 'faire' | 'shopify' | 'manual';
+	vendor_key: string;
 	item_count: number;
 	total: string;
 	order_number: string;
 	notes: string;
 	created_at: string;
+	updated_at: string;
 	products: RetailProduct[];
 	steps: Record<string, string>;
 };

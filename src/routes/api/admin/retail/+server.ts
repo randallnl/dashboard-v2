@@ -6,6 +6,10 @@ import {
 } from '$lib/server/auth/member-context';
 import { RetailRepository } from '$lib/server/db/retail-repository';
 import { RETAIL_STEPS } from '$lib/retail/orders';
+import {
+	listNewShopifyRetailProducts,
+	ShopifyProductIntakeError
+} from '$lib/server/shopify/product-intake';
 import type { RequestHandler } from './$types';
 
 function httpUrl(value: unknown): string {
@@ -19,7 +23,10 @@ function httpUrl(value: unknown): string {
 }
 
 async function payload(repository: RetailRepository) {
-	const [orders, instructions] = await Promise.all([repository.list(), repository.listInstructions()]);
+	const [orders, instructions] = await Promise.all([
+		repository.list(),
+		repository.listInstructions()
+	]);
 	return json({ orders, instructions }, { headers: { 'cache-control': 'private, no-store' } });
 }
 export const GET: RequestHandler = async ({ locals, platform }) => {
@@ -43,6 +50,51 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		if (!title || title.length > 200 || !/^[A-Z0-9-]{1,80}$/u.test(number) || notes.length > 20000)
 			error(400, 'Enter a title, valid Faire order number, and notes under 20,000 characters.');
 		await repository.create({ title, orderNumber: number, notes });
+	} else if (body.action === 'sync-shopify') {
+		try {
+			const importable = await listNewShopifyRetailProducts({
+				env: platform!.env,
+				knownProductIds: await repository.knownShopifyProductIds()
+			});
+			const result = await repository.addShopifyProducts(importable.products);
+			return json(
+				{
+					orders: await repository.list(),
+					instructions: await repository.listInstructions(),
+					message: `${result.created} Shopify product${result.created === 1 ? '' : 's'} added${result.matchedFaire ? `; ${result.matchedFaire} linked to matching Faire line item${result.matchedFaire === 1 ? '' : 's'}` : ''}.${importable.hasMore ? ' Run sync again to continue through older products.' : ''}`
+				},
+				{ headers: { 'cache-control': 'private, no-store' } }
+			);
+		} catch (cause) {
+			if (cause instanceof ShopifyProductIntakeError) error(400, cause.message);
+			throw cause;
+		}
+	} else if (body.action === 'update') {
+		const id = typeof body.id === 'string' ? body.id : '';
+		const title = typeof body.title === 'string' ? body.title.trim() : '';
+		const brand = typeof body.brand === 'string' ? body.brand.trim() : '';
+		const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+		if (
+			!/^[a-f0-9-]{36}$/iu.test(id) ||
+			!title ||
+			title.length > 200 ||
+			brand.length > 200 ||
+			notes.length > 20000
+		)
+			error(400, 'Enter an intake title, vendor name, and notes within the allowed limits.');
+		if (!(await repository.update({ id, title, brand, notes })))
+			error(404, 'Retail intake not found.');
+	} else if (body.action === 'remove-product') {
+		if (
+			typeof body.id !== 'string' ||
+			!/^[a-f0-9-]{36}$/iu.test(body.id) ||
+			typeof body.position !== 'number' ||
+			!Number.isSafeInteger(body.position) ||
+			body.position < 0
+		)
+			error(400, 'Invalid retail product.');
+		if (!(await repository.removeProduct(body.id, body.position)))
+			error(404, 'Retail product not found.');
 	} else if (body.action === 'step') {
 		if (
 			typeof body.id !== 'string' ||

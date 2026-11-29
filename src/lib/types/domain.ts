@@ -147,7 +147,11 @@ export type ProjectEventComment = {
 };
 
 export type DashboardActivityKind =
-	'project_created' | 'project_changed' | 'comment' | 'monday_update';
+	| 'project_created'
+	| 'project_changed'
+	| 'comment'
+	| 'monday_update'
+	| 'task_comment';
 
 export type DashboardActivity = {
 	id: string;

@@ -72,6 +72,25 @@ export class ProjectActivityRepository {
 					FROM project_event_comments comment
 					INNER JOIN project_event_records record
 						ON record.source = comment.source AND record.id = comment.event_id
+
+					UNION ALL
+
+					SELECT
+						'task-comment:' || record.id || ':' || json_extract(task_comment.value, '$.id') AS id,
+						'task_comment' AS kind,
+						record.source AS source,
+						record.id AS event_id,
+						record.title AS title,
+						'Task: ' || COALESCE(json_extract(task.value, '$.title'), 'Untitled task') || ' · ' ||
+							substr(json_extract(task_comment.value, '$.body'), 1, 280) AS summary,
+						COALESCE(json_extract(task_comment.value, '$.author'), '') AS author_label,
+						json_extract(task_comment.value, '$.createdAt') AS created_at
+					FROM project_event_records record
+					CROSS JOIN json_each(record.record_json, '$.tasks') task
+					CROSS JOIN json_each(task.value, '$.comments') task_comment
+					WHERE record.source = 'project'
+						AND trim(COALESCE(json_extract(task_comment.value, '$.body'), '')) <> ''
+						AND trim(COALESCE(json_extract(task_comment.value, '$.createdAt'), '')) <> ''
 				)
 				ORDER BY created_at DESC, id DESC
 				LIMIT ?1`

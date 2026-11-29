@@ -2,6 +2,7 @@ import { loadMemberContext, requireProjectManager } from '$lib/server/auth/membe
 import { ProjectEventRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { EventDirectory } from '$lib/server/monday/events';
+import { refreshPublishedShopifyEventPost } from '$lib/server/shopify/published-event-sync';
 import type { EventAttachment } from '$lib/types/domain';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -52,11 +53,25 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		uploaded[0]?.url ||
 		'';
 	const syncedAt = new Date().toISOString();
-	await projects.upsert({
+	const updatedProject = {
 		...project,
 		record: { ...project.record, attachments, posterUrl },
 		syncedAt
-	});
+	};
+	await projects.upsert(updatedProject);
+	platform!.ctx.waitUntil(
+		refreshPublishedShopifyEventPost({ env, previous: project, event: updatedProject }).catch(
+			(cause) => {
+				console.error(
+					JSON.stringify({
+						event: 'shopify_event_post_auto_update_failed',
+						projectId: project.id,
+						message: cause instanceof Error ? cause.message : 'Unknown error'
+					})
+				);
+			}
+		)
+	);
 
 	return json({
 		attachments,

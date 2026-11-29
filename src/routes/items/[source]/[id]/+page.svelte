@@ -1,4 +1,18 @@
 <script lang="ts">
+	import { projectPhotoPath, canDisplayProjectPhoto } from '$lib/project-photo';
+	let savingPoster = $state(false);
+	let posterMessage = $state('');
+	async function selectPoster(id: string) {
+		savingPoster = true;
+		try {
+			const response = await fetch(projectPhotoPath(data.record.id, id), { method: 'POST' });
+			if (!response.ok) throw new Error();
+			const { posterUrl } = await response.json() as { posterUrl: string };
+			recordFields = { ...recordFields, posterUrl, selectedPosterFileId: id };
+			posterMessage = 'Project poster saved.';
+		} catch { posterMessage = 'Could not save the poster. Please try again.'; }
+		finally { savingPoster = false; }
+	}
 	import { resolve } from '$app/paths';
 	import DataFreshness from '$lib/components/DataFreshness.svelte';
 	import CollapsibleCommentText from '$lib/components/CollapsibleCommentText.svelte';
@@ -92,7 +106,7 @@
 	const entries = $derived(
 		Object.entries(recordFields).filter(
 			([key, value]) =>
-				!['attendees', 'goal', 'category', 'strategicGoal', 'priority'].includes(key) &&
+				!['attendees', 'goal', 'category', 'strategicGoal', 'priority', 'selectedPosterFileId'].includes(key) &&
 				typeof value === 'string' &&
 				value
 		) as Array<[string, string]>
@@ -110,11 +124,11 @@
 					thumbnailUrl: safeUrl(attachment.url)
 				})),
 			...projectDriveFiles
-				.filter((file) => file.mimeType.startsWith('image/') && Boolean(safeUrl(file.url)))
+				.filter((file) => canDisplayProjectPhoto(file.mimeType) && Boolean(safeUrl(file.url)))
 				.map((file) => ({
 					name: file.name,
 					url: safeUrl(file.url),
-					thumbnailUrl: `https://drive.google.com/thumbnail?id=${encodeURIComponent(file.id)}&sz=w160-h160`
+					thumbnailUrl: projectPhotoPath(data.record.id, file.id)
 				}))
 		];
 		return [...new Map(photos.map((photo) => [photo.url, photo])).values()];
@@ -609,6 +623,14 @@
 		}
 	}
 
+	function openProjectDetailsEditor() {
+		editingDetails = true;
+		document.getElementById('workspace-overview')?.scrollIntoView({
+			behavior: 'smooth',
+			block: 'start'
+		});
+	}
+
 	function toggleDateEditing() {
 		if (editingDates) {
 			dateStartDraft = recordDate;
@@ -1026,7 +1048,10 @@
 							<div class="public-link-reference-heading">
 								<p class="eyebrow">Queerlective links</p>
 								<h2 id="public-link-reference-title">Public-facing details</h2>
-								<p>Check these exact values before publishing this project on Links.</p>
+								<p>
+									Check these exact values before publishing this project on Links or Shopify.
+									Use Project details → Edit to change the event description.
+								</p>
 							</div>
 							<div class="public-link-reference-preview">
 								<div class="public-link-reference-image">
@@ -1073,6 +1098,13 @@
 								</dl>
 							</div>
 							<div class="public-link-reference-actions">
+								{#if data.canEdit}
+									<button
+										type="button"
+										class="project-quick-link-action"
+										onclick={openProjectDetailsEditor}>Edit public details</button
+									>
+								{/if}
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 								<a href={resolve('/links')} target="_blank" rel="noreferrer">Preview Links page ↗</a
 								>
@@ -1197,7 +1229,7 @@
 						</div>
 						{#if data.canEdit}
 							<button type="button" onclick={() => (editingDetails = !editingDetails)}>
-								{editingDetails ? 'Cancel' : 'Edit'}
+								{editingDetails ? 'Cancel' : 'Edit project details'}
 							</button>
 						{/if}
 					</div>
@@ -1231,8 +1263,9 @@
 								{/if}
 							</div>
 							<label>
-								<span>Description</span>
+								<span>Event description</span>
 								<textarea bind:value={editDescription} rows="5" maxlength="10000"></textarea>
+								<small>Shown on Queerlective Links and published Shopify event posts.</small>
 							</label>
 							{#if data.record.source === 'project'}
 								<label>
@@ -1480,16 +1513,27 @@
 						</div>
 						<div class="project-drive-file-grid">
 							{#each projectDriveFiles as file (file.id)}
+								<div>
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 								<a class="project-drive-file-card" href={file.url} target="_blank" rel="noreferrer">
+									{#if canDisplayProjectPhoto(file.mimeType)}
+										<img src={projectPhotoPath(data.record.id, file.id)} alt={file.name} loading="lazy" style="width:100%;height:7rem;object-fit:contain" />
+									{/if}
 									<span class="project-drive-file-type">{driveFileTypeLabel(file.mimeType)}</span>
 									<strong>{file.name}</strong>
 									<span class="project-drive-file-meta"
 										>Added {dateTimeLabel(file.uploadedAt)} ↗</span
 									>
 								</a>
+								{#if data.canEdit && canDisplayProjectPhoto(file.mimeType)}
+									<button disabled={savingPoster || recordFields.selectedPosterFileId === file.id} onclick={() => selectPoster(file.id)}>
+										{recordFields.selectedPosterFileId === file.id ? 'Current poster' : 'Use as public poster'}
+									</button>
+								{/if}
+								</div>
 							{/each}
 						</div>
+						{#if posterMessage}<p role="status">{posterMessage}</p>{/if}
 						{#if !projectDriveFiles.length}
 							<p class="project-drive-empty">
 								No files yet. Open the folder to create a Google Doc.

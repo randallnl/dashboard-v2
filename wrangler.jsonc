@@ -6,7 +6,7 @@
 	"compatibility_flags": ["nodejs_compat"],
 	"keep_vars": true,
 	"workers_dev": true,
-	"preview_urls": true,
+	"preview_urls": false,
 	"assets": {
 		"directory": ".svelte-kit/cloudflare",
 		"binding": "ASSETS",
@@ -17,6 +17,18 @@
 			"pattern": "dashboard.queerlective.com",
 			"zone_name": "queerlective.com",
 			"custom_domain": true
+		},
+		{
+			"pattern": "queerlective.com/_app/*",
+			"zone_name": "queerlective.com"
+		},
+		{
+			"pattern": "queerlective.com/api/calendar-campaign/*",
+			"zone_name": "queerlective.com"
+		},
+		{
+			"pattern": "queerlective.com/i-love-nh*",
+			"zone_name": "queerlective.com"
 		}
 	],
 	"d1_databases": [

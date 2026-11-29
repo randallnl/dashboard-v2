@@ -6,6 +6,7 @@ import {
 import { ProjectEventRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { EventDirectory, type ProjectEventUpdate } from '$lib/server/monday/events';
+import { refreshPublishedShopifyEventPost } from '$lib/server/shopify/published-event-sync';
 import type { ProjectEventSource } from '$lib/types/domain';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -86,6 +87,19 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		syncedAt: new Date().toISOString()
 	};
 	await repository.upsert(record);
+	if (source === 'project') {
+		platform!.ctx.waitUntil(
+			refreshPublishedShopifyEventPost({ env, previous: existing, event: record }).catch((cause) => {
+				console.error(
+					JSON.stringify({
+						event: 'shopify_event_post_auto_update_failed',
+						projectId: record.id,
+						message: cause instanceof Error ? cause.message : 'Unknown error'
+					})
+				);
+			})
+		);
+	}
 	return json(
 		{ record, message: 'Project or event updated in Monday.' },
 		{ headers: { 'cache-control': 'private, no-store' } }

@@ -7,11 +7,14 @@ const DEFAULT_BLOG_HANDLE = 'upcoming-events';
 const DEFAULT_STOREFRONT_URL = 'https://queerlective.com';
 const DEFAULT_AUTHOR = 'Queerlective';
 const REQUEST_TIMEOUT_MS = 15_000;
+const EVENT_WITH_REGISTRATION_TEMPLATE = 'event-w-registration';
+const EVENT_WITHOUT_REGISTRATION_TEMPLATE = 'events-no-registration';
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
 
 export type ShopifyEventPostEnv = {
-	SHOPIFY_ADMIN_ACCESS_TOKEN?: SecretBinding;
+	SHOPIFY_CLIENT_ID?: SecretBinding;
+	SHOPIFY_CLIENT_SECRET?: SecretBinding;
 	SHOPIFY_STORE_DOMAIN?: string;
 	SHOPIFY_EVENTS_BLOG_HANDLE?: string;
 	SHOPIFY_STOREFRONT_URL?: string;
@@ -20,11 +23,22 @@ export type ShopifyEventPostEnv = {
 
 type ShopifyGraphQLError = { message?: string };
 type ShopifyGraphQLResponse<T> = { data?: T; errors?: ShopifyGraphQLError[] };
+type ShopifyAccessTokenResponse = {
+	access_token?: unknown;
+	error?: unknown;
+	error_description?: unknown;
+};
 
 type ShopifyArticle = { id: string; handle: string };
 type ShopifyArticlePayload = {
 	articleCreate?: { article?: ShopifyArticle | null; userErrors?: ShopifyGraphQLError[] };
 	articleUpdate?: { article?: ShopifyArticle | null; userErrors?: ShopifyGraphQLError[] };
+};
+type MetafieldDefinition = {
+	name: string;
+	namespace: string;
+	key: string;
+	type: { name: string };
 };
 
 export class ShopifyEventPostError extends Error {}
@@ -112,6 +126,36 @@ async function accessToken(binding: SecretBinding): Promise<string> {
 	return '';
 }
 
+async function clientCredentialsAccessToken(input: {
+	storeDomain: string;
+	clientId: string;
+	clientSecret: string;
+}): Promise<string> {
+	const response = await fetch(`https://${input.storeDomain}/admin/oauth/access_token`, {
+		method: 'POST',
+		headers: {
+			accept: 'application/json',
+			'content-type': 'application/x-www-form-urlencoded'
+		},
+		body: new URLSearchParams({
+			grant_type: 'client_credentials',
+			client_id: input.clientId,
+			client_secret: input.clientSecret
+		}).toString(),
+		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+	});
+	const payload = (await response.json().catch(() => null)) as ShopifyAccessTokenResponse | null;
+	const token = text(payload?.access_token);
+	if (!response.ok || !token) {
+		throw new ShopifyEventPostError(
+			text(payload?.error_description) ||
+				text(payload?.error) ||
+				`Shopify token request returned HTTP ${response.status}.`
+		);
+	}
+	return token;
+}
+
 export function shopifyEventPostContent(event: ProjectEventRecord): {
 	title: string;
 	body: string;
@@ -192,6 +236,37 @@ async function eventsBlogId(input: {
 	return blog.id;
 }
 
+async function registrationLinkMetafield(input: {
+	storeDomain: string;
+	accessToken: string;
+}): Promise<MetafieldDefinition> {
+	const data = await shopifyRequest<{
+		metafieldDefinitions: { nodes: MetafieldDefinition[] };
+	}>({
+		...input,
+		query: `query FindRegistrationLinkMetafield {
+			metafieldDefinitions(first: 25, ownerType: ARTICLE, query: "Registration link") {
+				nodes { name namespace key type { name } }
+			}
+		}`,
+		variables: {}
+	});
+	const definition = data.metafieldDefinitions.nodes.find(
+		(candidate) => candidate.name.trim().toLocaleLowerCase('en-US') === 'registration link'
+	);
+	if (!definition) {
+		throw new ShopifyEventPostError(
+			'Create an Article metafield definition named “Registration link” before publishing this event.'
+		);
+	}
+	if (definition.type.name !== 'url') {
+		throw new ShopifyEventPostError(
+			'The Article metafield “Registration link” must use Shopify’s URL content type.'
+		);
+	}
+	return definition;
+}
+
 function mutationError(payload: ShopifyArticlePayload): string {
 	return (
 		payload.articleCreate?.userErrors?.[0]?.message ||
@@ -211,17 +286,25 @@ export async function publishShopifyEventPost(input: {
 	memberId: string;
 	now?: string;
 }): Promise<ShopifyEventPost> {
-	const token = await accessToken(input.env.SHOPIFY_ADMIN_ACCESS_TOKEN);
-	if (!token) {
+	const storeDomain = normalizedStoreDomain(input.env.SHOPIFY_STORE_DOMAIN || DEFAULT_STORE_DOMAIN);
+	const [clientId, clientSecret] = await Promise.all([
+		accessToken(input.env.SHOPIFY_CLIENT_ID),
+		accessToken(input.env.SHOPIFY_CLIENT_SECRET)
+	]);
+	if (!clientId || !clientSecret) {
 		throw new ShopifyEventPostError(
-			'Shopify event publishing is not configured. Add SHOPIFY_ADMIN_ACCESS_TOKEN first.'
+			'Shopify event publishing is not configured. Add SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET first.'
 		);
 	}
-	const storeDomain = normalizedStoreDomain(input.env.SHOPIFY_STORE_DOMAIN || DEFAULT_STORE_DOMAIN);
+	const token = await clientCredentialsAccessToken({ storeDomain, clientId, clientSecret });
 	const blogHandle = normalizedBlogHandle(input.env.SHOPIFY_EVENTS_BLOG_HANDLE || DEFAULT_BLOG_HANDLE);
 	const storefrontUrl = storefrontOrigin(input.env.SHOPIFY_STOREFRONT_URL || DEFAULT_STOREFRONT_URL);
 	const author = text(input.env.SHOPIFY_EVENT_POST_AUTHOR) || DEFAULT_AUTHOR;
 	const content = shopifyEventPostContent(input.event);
+	const registrationUrl = validHttpUrl(input.event.record.registrationUrl);
+	const registrationMetafield = registrationUrl
+		? await registrationLinkMetafield({ storeDomain, accessToken: token })
+		: null;
 	const now = input.now || new Date().toISOString();
 	const articleInput = {
 		title: content.title,
@@ -229,6 +312,21 @@ export async function publishShopifyEventPost(input: {
 		summary: content.summary,
 		tags: ['Event'],
 		isPublished: true,
+		templateSuffix: registrationUrl
+			? EVENT_WITH_REGISTRATION_TEMPLATE
+			: EVENT_WITHOUT_REGISTRATION_TEMPLATE,
+		...(registrationMetafield
+			? {
+					metafields: [
+						{
+							namespace: registrationMetafield.namespace,
+							key: registrationMetafield.key,
+							type: registrationMetafield.type.name,
+							value: registrationUrl
+						}
+					]
+				}
+			: {}),
 		...(content.image ? { image: content.image } : {})
 	};
 
