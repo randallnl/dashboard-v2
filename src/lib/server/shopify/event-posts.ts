@@ -236,35 +236,35 @@ async function eventsBlogId(input: {
 	return blog.id;
 }
 
-async function registrationLinkMetafield(input: {
+async function articleMetafield(input: {
 	storeDomain: string;
 	accessToken: string;
-}): Promise<MetafieldDefinition> {
+}, name: string, expectedType: string, value: string) {
 	const data = await shopifyRequest<{
 		metafieldDefinitions: { nodes: MetafieldDefinition[] };
 	}>({
 		...input,
-		query: `query FindRegistrationLinkMetafield {
-			metafieldDefinitions(first: 25, ownerType: ARTICLE, query: "Registration link") {
+		query: `query FindArticleMetafield($search: String!) {
+			metafieldDefinitions(first: 25, ownerType: ARTICLE, query: $search) {
 				nodes { name namespace key type { name } }
 			}
 		}`,
-		variables: {}
+		variables: { search: name }
 	});
 	const definition = data.metafieldDefinitions.nodes.find(
-		(candidate) => candidate.name.trim().toLocaleLowerCase('en-US') === 'registration link'
+		(candidate) => candidate.name.trim().toLowerCase() === name.toLowerCase()
 	);
 	if (!definition) {
 		throw new ShopifyEventPostError(
-			'Create an Article metafield definition named “Registration link” before publishing this event.'
+			`Create an Article metafield definition named “${name}” before publishing this event.`
 		);
 	}
-	if (definition.type.name !== 'url') {
+	if (definition.type.name !== expectedType) {
 		throw new ShopifyEventPostError(
-			'The Article metafield “Registration link” must use Shopify’s URL content type.'
+			`The Article metafield “${name}” must use Shopify’s ${expectedType} content type.`
 		);
 	}
-	return definition;
+	return { namespace: definition.namespace, key: definition.key, type: expectedType, value };
 }
 
 function mutationError(payload: ShopifyArticlePayload): string {
@@ -302,9 +302,11 @@ export async function publishShopifyEventPost(input: {
 	const author = text(input.env.SHOPIFY_EVENT_POST_AUTHOR) || DEFAULT_AUTHOR;
 	const content = shopifyEventPostContent(input.event);
 	const registrationUrl = validHttpUrl(input.event.record.registrationUrl);
-	const registrationMetafield = registrationUrl
-		? await registrationLinkMetafield({ storeDomain, accessToken: token })
-		: null;
+	const credentials = { storeDomain, accessToken: token };
+	const metafields = [await articleMetafield(credentials, 'Event date', 'date', input.event.dateValue)];
+	if (registrationUrl) {
+		metafields.push(await articleMetafield(credentials, 'Registration link', 'url', registrationUrl));
+	}
 	const now = input.now || new Date().toISOString();
 	const articleInput = {
 		title: content.title,
@@ -315,18 +317,7 @@ export async function publishShopifyEventPost(input: {
 		templateSuffix: registrationUrl
 			? EVENT_WITH_REGISTRATION_TEMPLATE
 			: EVENT_WITHOUT_REGISTRATION_TEMPLATE,
-		...(registrationMetafield
-			? {
-					metafields: [
-						{
-							namespace: registrationMetafield.namespace,
-							key: registrationMetafield.key,
-							type: registrationMetafield.type.name,
-							value: registrationUrl
-						}
-					]
-				}
-			: {}),
+		metafields,
 		...(content.image ? { image: content.image } : {})
 	};
 

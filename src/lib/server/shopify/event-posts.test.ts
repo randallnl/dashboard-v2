@@ -29,6 +29,12 @@ function event(overrides: Partial<ProjectEventRecord> = {}): ProjectEventRecord 
 
 afterEach(() => vi.unstubAllGlobals());
 
+function dateDefinition() {
+	return Response.json({ data: { metafieldDefinitions: { nodes: [
+		{ name: 'Event date', namespace: 'events', key: 'starts_on', type: { name: 'date' } }
+	] } } });
+}
+
 describe('Shopify event posts', () => {
 	it('builds safe, public event content from the project details', () => {
 		const content = shopifyEventPostContent(
@@ -72,6 +78,7 @@ describe('Shopify event posts', () => {
 					{ status: 200 }
 				)
 			)
+			.mockResolvedValueOnce(dateDefinition())
 			.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
@@ -131,7 +138,7 @@ describe('Shopify event posts', () => {
 			updatedAt: '2026-11-19T18:00:00.000Z'
 		});
 
-		expect(fetchMock).toHaveBeenCalledTimes(4);
+		expect(fetchMock).toHaveBeenCalledTimes(5);
 		expect(fetchMock).toHaveBeenNthCalledWith(
 			1,
 			'https://queerlective.myshopify.com/admin/oauth/access_token',
@@ -147,7 +154,7 @@ describe('Shopify event posts', () => {
 			2,
 			'https://queerlective.myshopify.com/admin/api/2026-10/graphql.json',
 			expect.objectContaining({
-				body: expect.stringContaining('FindRegistrationLinkMetafield')
+				body: expect.stringContaining('Event date')
 			})
 		);
 		expect(fetchMock).toHaveBeenLastCalledWith(
@@ -156,7 +163,10 @@ describe('Shopify event posts', () => {
 				headers: expect.objectContaining({ 'X-Shopify-Access-Token': 'shopify-token' })
 			})
 		);
-		const createRequest = fetchMock.mock.calls[3][1] as RequestInit;
+		const createRequest = fetchMock.mock.calls[4][1] as RequestInit;
+		expect(JSON.parse(String(createRequest.body)).variables.article.metafields).toContainEqual({
+			namespace: 'events', key: 'starts_on', type: 'date', value: '2026-12-04'
+		});
 		expect(createRequest.body).toContain('CreateEventArticle');
 		expect(createRequest.body).toContain('gid://shopify/Blog/1');
 		expect(createRequest.body).toContain('Queerlective');
@@ -173,6 +183,7 @@ describe('Shopify event posts', () => {
 					status: 200
 				})
 			)
+			.mockResolvedValueOnce(dateDefinition())
 			.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({ data: { blogs: { nodes: [{ id: 'gid://shopify/Blog/1', handle: 'upcoming-events' }] } } }),
@@ -205,9 +216,11 @@ describe('Shopify event posts', () => {
 			now: '2026-11-20T15:00:00.000Z'
 		});
 
-		expect(fetchMock).toHaveBeenCalledTimes(3);
-		const createRequest = fetchMock.mock.calls[2][1] as RequestInit;
+		expect(fetchMock).toHaveBeenCalledTimes(4);
+		const createRequest = fetchMock.mock.calls[3][1] as RequestInit;
 		expect(createRequest.body).toContain('events-no-registration');
-		expect(createRequest.body).not.toContain('metafields');
+		expect(JSON.parse(String(createRequest.body)).variables.article.metafields).toEqual([
+			{ namespace: 'events', key: 'starts_on', type: 'date', value: '2026-12-04' }
+		]);
 	});
 });
