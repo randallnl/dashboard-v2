@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { ProjectEventRecord } from '$lib/types/domain';
-	import { SvelteDate } from 'svelte/reactivity';
+	import { SvelteDate, SvelteSet } from 'svelte/reactivity';
 
 	type ScheduledProject = {
 		project: ProjectEventRecord;
@@ -9,6 +9,7 @@
 		end: Date;
 	};
 
+	const unavailablePosters = new SvelteSet<string>();
 	const WEEKS_VISIBLE = 13;
 	const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -154,6 +155,22 @@
 	}
 </script>
 
+{#snippet poster(project: ProjectEventRecord)}
+	{@const src = project.record.posterUrl}
+	{#if typeof src === 'string' && /^https?:\/\//i.test(src) && !unavailablePosters.has(src)}
+		<img
+			class="calendar-poster"
+			{src}
+			alt=""
+			width="28"
+			height="36"
+			loading="lazy"
+			decoding="async"
+			onerror={() => unavailablePosters.add(src)}
+		/>
+	{/if}
+{/snippet}
+
 <section class="project-gantt" aria-labelledby="project-gantt-title">
 	<div class="project-gantt-heading">
 		<div>
@@ -230,7 +247,7 @@
 												href={resolve('/items/[source]/[id]', {
 													source: entry.project.source,
 													id: entry.project.id
-												})}>{entry.project.title}</a
+												})}>{@render poster(entry.project)}{entry.project.title}</a
 											>
 										{/each}
 									{/if}
@@ -263,7 +280,7 @@
 									href={resolve('/items/[source]/[id]', {
 										source: project.project.source,
 										id: project.project.id
-									})}>{project.project.title}</a
+									})}>{@render poster(project.project)}{project.project.title}</a
 								>
 								<span>{dateRangeLabel(project)}</span>
 							</div>
@@ -301,7 +318,9 @@
 			<div class="project-gantt-unscheduled-list">
 				{#each unscheduledProjects as project (`${project.source}:${project.id}`)}
 					<a href={resolve('/items/[source]/[id]', { source: project.source, id: project.id })}>
-						<span>{project.title}</span>{#if project.status}<small>{project.status}</small>{/if}
+						{@render poster(project)}<span>{project.title}</span>{#if project.status}<small
+								>{project.status}</small
+							>{/if}
 					</a>
 				{/each}
 			</div>
@@ -344,8 +363,25 @@
 		background: #194639;
 		color: white;
 	}
+	.calendar-poster {
+		width: 1.75rem;
+		height: 2.25rem;
+		flex: none;
+		object-fit: contain;
+		border-radius: 0.18rem;
+	}
+	.project-gantt-project a,
 	.project-month a {
-		display: block;
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		overflow-wrap: anywhere;
+	}
+	.project-month .calendar-poster {
+		width: 1.25rem;
+		height: 1.65rem;
+	}
+	.project-month a {
 		margin-top: 0.25rem;
 		padding: 0.25rem 0.35rem;
 		border-radius: 0.3rem;
