@@ -8,9 +8,9 @@
 		try {
 			const response = await fetch(projectPhotoPath(data.record.id, id), { method: 'POST' });
 			if (!response.ok) throw new Error();
-			const { posterUrl } = await response.json() as { posterUrl: string };
+			const { posterUrl, discordMessage } = await response.json() as { posterUrl: string; discordMessage: string };
 			recordFields = { ...recordFields, posterUrl, selectedPosterFileId: id };
-			posterMessage = 'Project poster saved.';
+			posterMessage = ['Project poster saved.', discordMessage].filter(Boolean).join(' ');
 		} catch { posterMessage = 'Could not save the poster. Please try again.'; }
 		finally { savingPoster = false; }
 	}
@@ -1545,8 +1545,8 @@
 									>
 								</a>
 								{#if data.canEdit && canDisplayProjectPhoto(file.mimeType)}
-									<button disabled={savingPoster || recordFields.selectedPosterFileId === file.id} onclick={() => selectPoster(file.id)}>
-										{recordFields.selectedPosterFileId === file.id ? 'Current poster' : 'Use as public poster'}
+									<button disabled={savingPoster || (recordFields.selectedPosterFileId === file.id && !data.discordUrl)} onclick={() => selectPoster(file.id)}>
+										{recordFields.selectedPosterFileId === file.id ? (data.discordUrl ? 'Refresh Discord cover' : 'Current poster') : 'Use as public poster'}
 									</button>
 								{/if}
 								</div>

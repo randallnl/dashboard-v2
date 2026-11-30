@@ -3,6 +3,7 @@ import { loadMemberContext, requireProjectManager } from '$lib/server/auth/membe
 import { ProjectEventRepository } from '$lib/server/db';
 import { projectPhotoPath, canDisplayProjectPhoto } from '$lib/project-photo';
 import { refreshPublishedShopifyEventPost } from '$lib/server/shopify/published-event-sync';
+import { updatePublishedDiscordCover } from '$lib/server/discord/project-publishing';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ params, platform, locals }) => {
@@ -35,5 +36,6 @@ export const POST: RequestHandler = async ({ params, platform, locals }) => {
 		.bind(params.fileId, posterUrl, params.projectId).run();
 	const event = await projects.findById('project', params.projectId);
 	if (event) platform!.ctx.waitUntil(refreshPublishedShopifyEventPost({ env, previous, event }));
-	return json({ posterUrl });
+	const discordMessage = await updatePublishedDiscordCover(env, params.projectId, params.fileId);
+	return json({ posterUrl, discordMessage });
 };

@@ -1,6 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700&display=swap');
 
 :root {
+	--workspace-center: 66rem;
+	--workspace-side: clamp(12rem, 14vw, 15rem);
+	--workspace-gap: 1.2rem;
+	--workspace-gutter: clamp(1rem, 2vw, 2.5rem);
+	--workspace-width: calc(100% - 2 * var(--workspace-gutter));
+	--workspace-with-rails: calc(var(--workspace-center) + 2 * (var(--workspace-side) + var(--workspace-gap)));
 	font-family: 'DM Sans', system-ui, sans-serif;
 	color: #17251e;
 	background: #f3efe6;
@@ -741,9 +747,9 @@
 }
 
 .social-main {
-	max-width: 104rem;
+	width: min(var(--workspace-with-rails), var(--workspace-width));
 	margin: 0 auto;
-	padding: clamp(2rem, 5vw, 4.5rem) clamp(1.5rem, 4vw, 4rem) clamp(12rem, 38vh, 28rem);
+	padding: clamp(2rem, 5vw, 4.5rem) 0 clamp(12rem, 38vh, 28rem);
 }
 
 .social-hero {
@@ -808,7 +814,7 @@
 
 .social-content-hub {
 	display: grid;
-	grid-template-columns: minmax(12.5rem, 0.7fr) minmax(0, 2.2fr) minmax(15rem, 0.95fr);
+	grid-template-columns: minmax(12.5rem, 0.75fr) minmax(0, 2fr) minmax(15rem, 1fr);
 	align-items: start;
 	gap: 1.25rem;
 	margin-top: 1.25rem;
@@ -2998,13 +3004,13 @@ h2 {
 }
 
 .projects-main {
-	width: min(1680px, calc(100% - 3rem));
+	width: min(var(--workspace-with-rails), var(--workspace-width));
 	margin: 0 auto;
 	padding: clamp(2rem, 5vw, 5rem) 0 clamp(12rem, 38vh, 28rem);
 }
 
 .operations-main {
-	width: min(1160px, calc(100% - 3rem));
+	width: min(var(--workspace-center), var(--workspace-width));
 	margin: 0 auto;
 	padding: clamp(2rem, 5vw, 5rem) 0 clamp(12rem, 38vh, 28rem);
 }
@@ -4438,13 +4444,13 @@ h2 {
 
 .projects-page-rails {
 	display: grid;
-	grid-template-columns: clamp(12rem, 14vw, 15rem) minmax(0, 1fr) clamp(12rem, 14vw, 15rem);
+	grid-template-columns: var(--workspace-side) minmax(0, 1fr) var(--workspace-side);
 	align-items: start;
-	gap: 1.2rem;
+	gap: var(--workspace-gap);
 }
 
 .projects-primary-rail {
-	width: min(72.5rem, 100%);
+	width: min(var(--workspace-center), 100%);
 	min-width: 0;
 	justify-self: center;
 }
@@ -5163,9 +5169,9 @@ h2 {
 }
 
 .dashboard-main {
-	max-width: 88rem;
+	width: min(var(--workspace-center), var(--workspace-width));
 	margin: 0 auto;
-	padding: clamp(2rem, 5vw, 5rem) clamp(1.5rem, 4vw, 4rem) clamp(12rem, 38vh, 28rem);
+	padding: clamp(2rem, 5vw, 5rem) 0 clamp(12rem, 38vh, 28rem);
 }
 
 .colab-hub,
@@ -5238,16 +5244,12 @@ h2 {
 
 .colab-schedule-layout {
 	display: grid;
-	--colab-events-rail-width: 15rem;
-	grid-template-columns: var(--colab-events-rail-width) minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr);
 	align-items: start;
-	gap: 1.2rem;
-	width: calc(100% + var(--colab-events-rail-width) + 1.2rem);
-	margin-left: -16.2rem;
+	gap: var(--workspace-gap);
 }
 
 .colab-schedule-content {
-	grid-column: 2;
 	min-width: 0;
 }
 
@@ -5369,11 +5371,20 @@ h2 {
 	line-height: 1.5;
 }
 
-@media (max-width: 1660px) {
-	.colab-schedule-layout {
-		width: auto;
-		margin-left: 0;
-		grid-template-columns: clamp(12rem, 14vw, 15rem) minmax(0, 1fr);
+@media (min-width: 1100px) {
+	.dashboard-main:has(.colab-events-rail) {
+		width: min(var(--workspace-with-rails), var(--workspace-width));
+	}
+	.colab-hub:has(.colab-events-rail) {
+		grid-template-columns: var(--workspace-side) minmax(0, 1fr) var(--workspace-side);
+		column-gap: var(--workspace-gap);
+	}
+	.colab-hub:has(.colab-events-rail) > .workspace-page-heading {
+		grid-column: 2;
+	}
+	.colab-hub:has(.colab-events-rail) > .colab-schedule-layout {
+		grid-column: 1 / 3;
+		grid-template-columns: subgrid;
 	}
 }
 
@@ -7092,15 +7103,13 @@ h2 {
 }
 
 .item-dashboard {
-	width: min(1740px, calc(100% - 3rem));
+	width: min(var(--workspace-with-rails), var(--workspace-width));
 	margin: 0 auto;
 	padding: 1.25rem 0 clamp(12rem, 38vh, 28rem);
 }
 
-/* Keep project details' center workspace at its original reading width while its utility rails
-   use the spare page width, matching the Projects page layout. */
 .item-dashboard > a {
-	width: min(76rem, 100%);
+	width: min(var(--workspace-center), 100%);
 	margin-right: auto;
 	margin-left: auto;
 }
@@ -7109,7 +7118,7 @@ h2 {
 	display: flex;
 	align-items: center;
 	gap: 0.55rem;
-	width: min(76rem, calc(100% - 2rem));
+	width: min(var(--workspace-center), var(--workspace-width));
 	margin: 1rem auto 0;
 	color: #717973;
 	font-size: 0.78rem;
@@ -7556,18 +7565,15 @@ h2 {
 
 .project-detail-rails {
 	display: grid;
-	grid-template-columns: clamp(12rem, 14vw, 15rem) minmax(0, 76rem) clamp(12rem, 14vw, 15rem);
+	grid-template-columns: var(--workspace-side) minmax(0, var(--workspace-center)) var(--workspace-side);
 	align-items: start;
 	justify-content: center;
-	gap: 1.2rem;
+	gap: var(--workspace-gap);
 	margin-top: 1rem;
 }
 
-.project-detail-rails.without-project-tools {
-	grid-template-columns: clamp(12rem, 14vw, 15rem) minmax(0, 76rem) clamp(12rem, 14vw, 15rem);
-}
-
 .project-detail-main {
+	grid-template-columns: minmax(0, 1fr);
 	display: grid;
 	grid-column: 2;
 	min-width: 0;
@@ -10558,7 +10564,8 @@ h2 {
 
 	.project-detail-rail,
 	.project-detail-tools,
-	.project-detail-updates {
+	.project-detail-updates,
+	.project-detail-main {
 		position: static;
 		grid-column: auto;
 	}
@@ -10664,7 +10671,7 @@ h2 {
 	}
 
 	.projects-page-rails {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 	}
 
 	.project-rail {
@@ -10672,7 +10679,7 @@ h2 {
 	}
 
 	.project-rail-stack {
-		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
 	}
 
 	.project-status-summary-heading {

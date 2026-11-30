@@ -53,6 +53,44 @@ export async function projectCover(
 	return `data:${mime};base64,${encoded.join('')}`;
 }
 
+export async function updatePublishedDiscordCover(
+	env: App.Platform['env'],
+	projectId: string,
+	fileId: string
+): Promise<string> {
+	try {
+		const published = await env.DB.prepare(
+			'SELECT guild_id, event_id FROM project_discord_events WHERE project_id=? AND event_id IS NOT NULL'
+		)
+			.bind(projectId)
+			.first<{ guild_id: string; event_id: string }>();
+		if (!published) return '';
+		const token = env.DISCORD_BOT_TOKEN?.trim();
+		if (!token) return 'Configure the Discord bot token to update the event cover.';
+		const image = await projectCover(env, projectId, { selectedPosterFileId: fileId });
+		const response = await fetch(
+			`https://discord.com/api/v10/guilds/${published.guild_id}/scheduled-events/${published.event_id}`,
+			{
+				method: 'PATCH',
+				headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' },
+				body: JSON.stringify({ image })
+			}
+		);
+		if (response.ok) return 'Discord event cover updated.';
+		if (response.status === 404) return 'Discord could not find the linked event.';
+		if (response.status === 403)
+			return 'Discord denied access. Check the bot’s event permissions, then retry the cover update.';
+		return `Discord returned ${response.status}. Retry the cover update.`;
+	} catch (cause) {
+		if (
+			cause instanceof Error &&
+			['Unsupported poster', 'Poster too large', 'Empty poster'].includes(cause.message)
+		)
+			return 'Discord needs a readable JPEG, PNG or GIF up to 8 MiB. Choose another poster or retry the cover update.';
+		return 'Could not confirm the Discord cover update. Retry the cover update.';
+	}
+}
+
 export async function announceEvent(
 	db: D1Database,
 	token: string,
