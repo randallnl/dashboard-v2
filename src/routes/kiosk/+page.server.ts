@@ -1,3 +1,4 @@
+import { requestCategories, type InventoryChoice } from '$lib/inventory';
 import { fail } from '@sveltejs/kit';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { MemberDirectory } from '$lib/server/monday/members';
@@ -24,8 +25,7 @@ const feedbackTypes = [
 	'Member Announcement',
 	'New Tool Announcement',
 	'Opportunities',
-	'Tool & Materials Requests(Repairs & Restock)',
-	'Snack Requests'
+	...requestCategories
 ];
 
 async function directory(client: MondayClient) {
@@ -42,11 +42,18 @@ async function directory(client: MondayClient) {
 
 export const load: PageServerLoad = async ({ platform, setHeaders }) => {
 	setHeaders({ 'cache-control': 'private, no-store' });
+	const inventory =
+		(await platform?.env.INVENTORY_DB?.prepare(
+			'SELECT id,name,location FROM inventory_items ORDER BY name COLLATE NOCASE'
+		)
+			.all<InventoryChoice>()
+			.then((result) => result.results)
+			.catch(() => [])) ?? [];
 	try {
 		const client = new MondayClient(await mondayToken(platform!.env.MONDAY_API_TOKEN));
-		return { activities, feedbackTypes, members: await directory(client) };
+		return { inventory, activities, feedbackTypes, members: await directory(client) };
 	} catch {
-		return { activities, feedbackTypes, members: [] };
+		return { inventory, activities, feedbackTypes, members: [] };
 	}
 };
 
@@ -84,12 +91,25 @@ export const actions: Actions = {
 				if (!member) return fail(400, { message: 'Choose a listed member or “I am not listed”.' });
 				name = member.label;
 			}
+			let feedback = mode === 'feedback' ? notes : '';
+			if (field('id')) {
+				if (mode !== 'feedback' || !requestCategories.includes(labels[0]))
+					return fail(400, { message: 'Choose a request category.' });
+				const item = await platform!.env.INVENTORY_DB.prepare(
+					'SELECT id,name FROM inventory_items WHERE id=?'
+				)
+					.bind(field('id'))
+					.first<InventoryChoice>();
+				if (!item)
+					return fail(400, { message: 'Choose an available item or clear the selection.' });
+				feedback = `[Inventory ${item.id}] ${item.name.replace(/\s+/g, ' ')}\n${notes}`;
+			}
 			const values = {
 				text_mm34jrzj: guest ? `${name} | Guest` : `${name} | Member ID: ${memberId}`,
 				single_select7pl9kuz: guest ? 'No' : 'Yes',
 				...(guest ? { single_selectis1ajb9: 'Other' } : { [ACTIVITY_TYPES_COLUMN]: { labels } }),
 				long_text3mhw34i5: mode === 'feedback' ? '' : notes,
-				long_texta8lzlxn7: mode === 'feedback' ? notes : '',
+				long_texta8lzlxn7: feedback,
 				color_mm1rha8b: { label: 'New' },
 				...(listed ? { text_mm4v28x7: memberId } : {}),
 				...(guest ? { email_mkrh6fvx: { email, text: email } } : {})

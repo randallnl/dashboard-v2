@@ -33,6 +33,12 @@
 	],
 	"d1_databases": [
 		{
+			"binding": "INVENTORY_DB",
+			"database_name": "colab-inventory",
+			"database_id": "24849257-000f-4977-a3fa-27d5ce4a3fdd",
+			"migrations_dir": "inventory-migrations"
+		},
+		{
 			"binding": "DB",
 			"database_name": "queerlective-dashboard",
 			"database_id": "fd34016a-db11-4ee7-8103-73f149118172"

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import InventoryPanel from './InventoryPanel.svelte';
 	import RetailPanel from '$lib/components/RetailPanel.svelte';
 	import CalendarPanel from '$lib/components/CalendarPanel.svelte';
 	import CoLabUpcomingEventsRail from '$lib/components/CoLabUpcomingEventsRail.svelte';
@@ -11,7 +12,7 @@
 	import WorkTradePanel from '$lib/components/WorkTradePanel.svelte';
 	import type { MemberCapabilities, ProjectEventRecord, Shift } from '$lib/types/domain';
 
-	type CoLabSubpage = 'schedule' | 'resources' | 'documents' | 'retail';
+	type CoLabSubpage = 'schedule' | 'resources' | 'documents' | 'retail' | 'inventory';
 
 	let {
 		capabilities,
@@ -35,6 +36,7 @@
 
 	const activeSubpage = $derived.by<CoLabSubpage>(() => {
 		const requestedTab = page.url.searchParams.get('tab');
+		if (requestedTab === 'inventory') return 'inventory';
 		if (requestedTab === 'retail') return 'retail';
 		if (requestedTab === 'resources') return 'resources';
 		if (requestedTab === 'documents') return 'documents';
@@ -57,6 +59,7 @@
 		</div>
 		<!-- eslint-disable svelte/no-navigation-without-resolve -->
 		<nav class="colab-subnav" aria-label="CoLab sections">
+			<a class:active={activeSubpage === 'inventory'} href={`${resolve('/')}?view=colab&tab=inventory`}>Inventory</a>
 			<a class:active={activeSubpage === 'retail'} href={`${resolve('/')}?view=colab&tab=retail`}
 				>Retail</a
 			>
@@ -105,6 +108,8 @@
 				{/if}
 			</div>
 		</div>
+	{:else if activeSubpage === 'inventory'}
+		<InventoryPanel admin={viewerCapabilities.isAdmin && !isViewingAs} />
 	{:else if activeSubpage === 'retail'}
 		<RetailPanel canManage={viewerCapabilities.isAdmin && !isViewingAs} />
 	{:else if activeSubpage === 'resources'}

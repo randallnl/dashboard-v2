@@ -1,4 +1,7 @@
 <script lang="ts">
+	import InventoryPicker from '$lib/components/InventoryPicker.svelte';
+	import { requestCategories } from '$lib/inventory';
+	let feedbackCategory = $state('');
 	import { enhance } from '$app/forms';
 	import { onDestroy } from 'svelte';
 	import type { PageData } from './$types';
@@ -19,6 +22,7 @@
 	function reset() {
 		clearTimeout(timer);
 		mode = null;
+		feedbackCategory = '';
 		saved = false;
 		message = '';
 	}
@@ -118,13 +122,18 @@
 				{:else if mode === 'feedback'}
 					<label
 						>Category
-						<select name="activity" required>
+						<select name="activity" required bind:value={feedbackCategory}>
 							<option value="">Choose a category</option>
 							{#each data.feedbackTypes as category (category)}
 								<option value={category}>{category}</option>
 							{/each}
 						</select>
 					</label>
+					{#if requestCategories.includes(feedbackCategory)}
+						{#if data.inventory.length}
+							{#key feedbackCategory}<InventoryPicker items={data.inventory} />{/key}
+						{:else}<p>Catalog unavailable. Include the item name in your request.</p>{/if}
+					{/if}
 				{/if}
 				<label
 					>{mode === 'feedback'
