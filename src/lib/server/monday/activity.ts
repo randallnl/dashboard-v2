@@ -3,7 +3,11 @@ import { MondayClient } from './client';
 
 export const ACTIVITY_BOARD_ID = '18408298018';
 
+export const ACTIVITY_TYPES_COLUMN = 'dropdown_mm9q4f28';
+
 const COLUMNS = {
+	types: ACTIVITY_TYPES_COLUMN,
+	feedback: 'long_texta8lzlxn7',
 	type: 'single_selectis1ajb9',
 	submitDate: 'date_mm2mqnq2',
 	description: 'long_text3mhw34i5',
@@ -47,11 +51,19 @@ export function parseActivityMemberId(person: string): string {
 
 export function mapActivity(item: Item): Activity {
 	const values = columns(item);
+	const types = text(values, COLUMNS.types)
+		.split(',')
+		.map((label) => label.trim())
+		.filter(Boolean);
 	return {
 		id: item.id,
-		type: text(values, COLUMNS.type) || 'Activity',
+		types,
+		type: types.join(', ') || text(values, COLUMNS.type) || 'Activity',
 		submitDate: text(values, COLUMNS.submitDate),
-		description: text(values, COLUMNS.description) || item.name,
+		description:
+			text(values, COLUMNS.description) ||
+			(types.length && text(values, COLUMNS.feedback)) ||
+			item.name,
 		memberId: parseActivityMemberId(text(values, COLUMNS.person))
 	};
 }
@@ -59,7 +71,9 @@ export function mapActivity(item: Item): Activity {
 export function summarizeActivity(activities: Activity[]): Array<{ type: string; count: number }> {
 	const counts = new Map<string, number>();
 	for (const activity of activities) {
-		counts.set(activity.type, (counts.get(activity.type) ?? 0) + 1);
+		for (const type of activity.types?.length ? activity.types : [activity.type]) {
+			counts.set(type, (counts.get(type) ?? 0) + 1);
+		}
 	}
 	return [...counts.entries()]
 		.map(([type, count]) => ({ type, count }))

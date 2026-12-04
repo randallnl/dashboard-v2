@@ -180,6 +180,7 @@ export type Vote = {
 };
 
 export type Activity = {
+	types?: string[];
 	id: string;
 	type: string;
 	submitDate: string;

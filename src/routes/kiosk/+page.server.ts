@@ -1,19 +1,31 @@
 import { fail } from '@sveltejs/kit';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { MemberDirectory } from '$lib/server/monday/members';
-import { ACTIVITY_BOARD_ID } from '$lib/server/monday/activity';
+import { ACTIVITY_BOARD_ID, ACTIVITY_TYPES_COLUMN } from '$lib/server/monday/activity';
 import type { Actions, PageServerLoad } from './$types';
 
-const memberships = ['General Membership(Retail + CoLab)', 'Key Holder', 'CoLab Only Membership'];
+const memberships = [
+	'General Membership(Retail + CoLab)',
+	'Key Holder',
+	'CoLab Only Membership',
+	'Admin',
+	'Volunteer'
+];
 const activities = [
 	'Hosting',
-	'Check In',
+	'Cleaned Tables',
+	'Took Out Trash',
 	'Mopped/Sweeped',
 	'Organized(Specify below)',
-	'Cleaned Tables',
 	'Reset Entry Table',
-	'Took Out Trash',
 	'Other'
+];
+const feedbackTypes = [
+	'Member Announcement',
+	'New Tool Announcement',
+	'Opportunities',
+	'Tool & Materials Requests(Repairs & Restock)',
+	'Snack Requests'
 ];
 
 async function directory(client: MondayClient) {
@@ -32,9 +44,9 @@ export const load: PageServerLoad = async ({ platform, setHeaders }) => {
 	setHeaders({ 'cache-control': 'private, no-store' });
 	try {
 		const client = new MondayClient(await mondayToken(platform!.env.MONDAY_API_TOKEN));
-		return { activities, members: await directory(client) };
+		return { activities, feedbackTypes, members: await directory(client) };
 	} catch {
-		return { activities, members: [] };
+		return { activities, feedbackTypes, members: [] };
 	}
 };
 
@@ -46,12 +58,16 @@ export const actions: Actions = {
 		const guest = mode === 'guest';
 		const memberId = guest ? '' : field('memberId');
 		const email = guest ? field('email') : '';
-		const activity = mode === 'member' ? field('activity') : 'Other';
+		const selected = data.getAll('activity').map(String);
+		if (mode === 'feedback' && (selected.length !== 1 || !feedbackTypes.includes(selected[0])))
+			return fail(400, { message: 'Choose one feedback or request category.' });
+		if (mode === 'member' && selected.some((label) => !activities.includes(label)))
+			return fail(400, { message: 'Choose activities from the list.' });
+		const labels = selected.length ? [...new Set(selected)] : ['Check In'];
 		const notes = field('notes');
 		let name = guest ? field('name') : 'Not Listed';
 		if (
 			!['member', 'guest', 'feedback'].includes(mode) ||
-			!activities.includes(activity) ||
 			!name ||
 			name.length > 120 ||
 			notes.length > 4000 ||
@@ -71,7 +87,7 @@ export const actions: Actions = {
 			const values = {
 				text_mm34jrzj: guest ? `${name} | Guest` : `${name} | Member ID: ${memberId}`,
 				single_select7pl9kuz: guest ? 'No' : 'Yes',
-				single_selectis1ajb9: activity,
+				...(guest ? { single_selectis1ajb9: 'Other' } : { [ACTIVITY_TYPES_COLUMN]: { labels } }),
 				long_text3mhw34i5: mode === 'feedback' ? '' : notes,
 				long_texta8lzlxn7: mode === 'feedback' ? notes : '',
 				color_mm1rha8b: { label: 'New' },
@@ -80,11 +96,11 @@ export const actions: Actions = {
 			};
 			const result = await client.request<{ create_item: { id: string } }>(
 				`mutation ($board: ID!, $name: String!, $values: JSON!) {
-					create_item(board_id:$board,item_name:$name,column_values:$values) { id }
+					create_item(board_id:$board,item_name:$name,column_values:$values,create_labels_if_missing:true) { id }
 				}`,
 				{
 					board: ACTIVITY_BOARD_ID,
-					name: `${guest ? 'Guest Pass' : activity} - ${name}`,
+					name: `${guest ? 'Guest Pass' : labels.join(', ')} - ${name}`,
 					values: JSON.stringify(values)
 				}
 			);

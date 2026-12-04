@@ -22,6 +22,9 @@ export function scoreWorkActivity(
 	activity: Activity
 ): Omit<ScoredWorkActivity, 'discountAmount' | 'discountOverridden'> {
 	const type = activity.type.toLocaleLowerCase('en-US');
+	const types = activity.types?.length
+		? activity.types.map((label) => label.toLowerCase())
+		: [type];
 	const detail = `${activity.type} ${activity.description}`.toLocaleLowerCase('en-US');
 	const score = (discountPercent: number, reason: string, needsReview = false) => ({
 		...activity,
@@ -29,6 +32,14 @@ export function scoreWorkActivity(
 		reason,
 		needsReview
 	});
+	if (activity.types?.length === 1) {
+		if (['new tool announcement', 'opportunities', 'member announcement'].includes(type))
+			return score(5, 'Community outreach');
+		if (
+			['snack requests', 'tool & materials requests(repairs & restock)', 'check in'].includes(type)
+		)
+			return score(0, 'Check-in or request');
+	}
 	if (/plan.*community event|host.*community event|coordinat.*collaboration/u.test(detail))
 		return score(75, 'Community event or artist collaboration');
 	if (/grant writ|set.?up|break.?down|exhibition|pop.?up/u.test(detail))
@@ -47,7 +58,7 @@ export function scoreWorkActivity(
 			'reset entry table',
 			'took out trash',
 			'organized(specify below)'
-		].includes(type)
+		].some((label) => types.includes(label))
 	)
 		return score(10, 'CoLab space maintenance');
 	if (['new tool announcement', 'opportunities', 'member announcement'].includes(type))

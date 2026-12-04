@@ -13,10 +13,12 @@ function members() {
 			membershipType: 'Key Holder',
 			email: 'private@example.org'
 		},
-		{ id: '2', preferredName: 'Other Person', membershipType: 'Retail Only' }
+		{ id: '2', preferredName: 'Other Person', membershipType: 'Retail Only' },
+		{ id: '3', preferredName: 'Alex Example', membershipType: 'Admin' },
+		{ id: '4', preferredName: 'Vic Example', membershipType: 'Volunteer' }
 	] as Member[]);
 }
-function submit(fields: Record<string, string>) {
+function submit(fields: Record<string, string> | URLSearchParams) {
 	const request = new Request('https://example.org/kiosk', {
 		method: 'POST',
 		body: new URLSearchParams(fields)
@@ -29,7 +31,13 @@ it('returns only abbreviated eligible names and IDs', async () => {
 	members();
 	expect(
 		await load({ platform, setHeaders: vi.fn() } as unknown as Parameters<typeof load>[0])
-	).toMatchObject({ members: [{ label: 'Sam E.', id: '1' }] });
+	).toMatchObject({
+		members: [
+			{ label: 'Alex E.', id: '3' },
+			{ label: 'Sam E.', id: '1' },
+			{ label: 'Vic E.', id: '4' }
+		]
+	});
 });
 
 it.each(['member', 'guest', 'feedback'])(
@@ -44,7 +52,7 @@ it.each(['member', 'guest', 'feedback'])(
 				mode,
 				name: 'Guest',
 				email: 'guest@example.org',
-				activity: 'Hosting',
+				activity: mode === 'feedback' ? 'Snack Requests' : 'Hosting',
 				memberId: '1',
 				notes: 'Test'
 			})
@@ -60,7 +68,44 @@ it.each(['member', 'guest', 'feedback'])(
 
 it('requires confirmation from Monday before showing success', async () => {
 	vi.spyOn(MondayClient.prototype, 'request').mockResolvedValue({});
-	expect(await submit({ mode: 'feedback', memberId: 'Not Listed', notes: 'Test' })).toMatchObject({
+	expect(
+		await submit({
+			mode: 'feedback',
+			activity: 'Snack Requests',
+			memberId: 'Not Listed',
+			notes: 'Test'
+		})
+	).toMatchObject({
 		status: 502
 	});
+});
+
+it('writes multiple activities to one dropdown and allows missing labels', async () => {
+	const write = vi
+		.spyOn(MondayClient.prototype, 'request')
+		.mockResolvedValue({ create_item: { id: '5' } });
+	const fields = new URLSearchParams({
+		mode: 'member',
+		memberId: 'Not Listed',
+		activity: 'Hosting'
+	});
+	fields.append('activity', 'Cleaned Tables');
+	expect(await submit(fields)).toEqual({ saved: true });
+	const [mutation, variables] = write.mock.calls[0];
+	expect(mutation).toContain('create_labels_if_missing:true');
+	expect(JSON.parse(String(variables.values)).dropdown_mm9q4f28.labels).toEqual([
+		'Hosting',
+		'Cleaned Tables'
+	]);
+});
+
+it('rejects multiple feedback categories', async () => {
+	const fields = new URLSearchParams({
+		mode: 'feedback',
+		memberId: 'Not Listed',
+		notes: 'Test',
+		activity: 'Snack Requests'
+	});
+	fields.append('activity', 'Opportunities');
+	expect(await submit(fields)).toMatchObject({ status: 400 });
 });

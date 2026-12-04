@@ -108,18 +108,30 @@
 					>
 				{/if}
 				{#if mode === 'member'}
+					<fieldset class="activities">
+						<legend>Activities</legend>
+						<p>Select all that apply, or leave blank to check in.</p>
+						{#each data.activities as activity (activity)}
+							<label><input type="checkbox" name="activity" value={activity} />{activity}</label>
+						{/each}
+					</fieldset>
+				{:else if mode === 'feedback'}
 					<label
-						>Activity<select name="activity">
-							{#each data.activities as activity (activity)}<option value={activity}
-									>{activity}</option
-								>{/each}
-						</select></label
-					>
+						>Category
+						<select name="activity" required>
+							<option value="">Choose a category</option>
+							{#each data.feedbackTypes as category (category)}
+								<option value={category}>{category}</option>
+							{/each}
+						</select>
+					</label>
 				{/if}
 				<label
 					>{mode === 'feedback'
-						? 'What can we improve or help with?'
-						: 'What are you using the space for today? (optional)'}
+						? 'Announcement or request details'
+						: mode === 'member'
+							? 'Activity details (include what you organized)'
+							: 'What are you using the space for today? (optional)'}
 					<textarea name="notes" rows="3" maxlength="4000" required={mode === 'feedback'}
 					></textarea>
 				</label>
@@ -212,5 +224,39 @@
 	}
 	p {
 		margin: 0;
+	}
+	.activities {
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+		gap: 0.5rem;
+	}
+	.activities legend {
+		font-weight: 700;
+		margin-bottom: 0.4rem;
+	}
+	.activities p {
+		grid-column: 1 / -1;
+		font-size: 0.88rem;
+	}
+	.activities label {
+		display: flex;
+		align-items: center;
+		padding: 0.6rem;
+		min-height: 2.8rem;
+		border: 1px solid #c9d5cb;
+		border-radius: 0.6rem;
+		cursor: pointer;
+		font-size: 0.9rem;
+	}
+	.activities label:has(:checked) {
+		background: #e1ece2;
+		border-color: #194639;
+	}
+	.activities input {
+		flex: none;
+		width: 1.15rem;
+		height: 1.15rem;
+		margin: 0;
+		padding: 0;
+		accent-color: #194639;
 	}
 </style>

@@ -28,3 +28,19 @@ describe('activity mapping', () => {
 		]);
 	});
 });
+
+it('counts each selected label once and prefers the new dropdown', () => {
+	const activity = mapActivity({
+		id: '1',
+		name: 'Visit',
+		column_values: [
+			{ id: 'single_selectis1ajb9', text: 'Other', value: null },
+			{ id: 'dropdown_mm9q4f28', text: 'Hosting, Cleaned Tables', value: null }
+		]
+	});
+	expect(activity.type).toBe('Hosting, Cleaned Tables');
+	expect(summarizeActivity([activity])).toEqual([
+		{ type: 'Cleaned Tables', count: 1 },
+		{ type: 'Hosting', count: 1 }
+	]);
+});
