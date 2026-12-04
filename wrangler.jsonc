@@ -51,6 +51,7 @@
 		}
 	],
 	"r2_buckets": [
+		{ "binding": "INVENTORY_IMAGES", "bucket_name": "colab-inventory-images" },
 		{
 			"binding": "SOCIAL_MEDIA_ASSETS",
 			"bucket_name": "queerlective-social-assets"

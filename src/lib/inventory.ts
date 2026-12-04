@@ -17,7 +17,9 @@ export type InventoryResponse = {
 };
 
 export const conditions = ['Not assessed', 'Good', 'Needs maintenance', 'Out of service'];
-export const requestCategories = ['Tool & Materials Requests(Repairs & Restock)', 'Snack Requests'];
+export const toolRequest = 'Tool & Materials Requests(Repairs & Restock)';
+export const requestStatuses = ['Open', 'Completed', 'Archived'];
+export const requestCategories = [toolRequest, 'Snack Requests'];
 export type InventoryChoice = Pick<InventoryItem, 'id' | 'name' | 'location'>;
 export function choiceLabel(item: InventoryChoice) {
 	return [item.name, item.location, item.id].filter(Boolean).join(' · ');
@@ -28,4 +30,9 @@ export type InventoryRequest = {
 	description: string;
 	date: string;
 	itemId: string;
+	tracking?: {
+		status: string;
+		version: number;
+		notes: { author: string; date: string; text: string }[];
+	};
 };

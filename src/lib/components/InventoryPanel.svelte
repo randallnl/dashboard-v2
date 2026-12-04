@@ -1,8 +1,14 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import InventoryPicker from './InventoryPicker.svelte';
-	import { conditions, type InventoryItem, type InventoryRequest } from '$lib/inventory';
+	import {
+		conditions,
+		requestStatuses,
+		toolRequest,
+		type InventoryItem,
+		type InventoryRequest
+	} from '$lib/inventory';
 	let { admin }: { admin: boolean } = $props();
 	type Item = InventoryItem & { condition: string };
 	const api = resolve('/api/inventory');
@@ -15,6 +21,38 @@
 	let location = $state('');
 	let limit = $state(30);
 	let selected = $state('');
+	let editDetails = $state(false);
+	let requestView = $state('Open');
+	const railEntries = $derived(
+		requests.filter((row) => (row.tracking?.status ?? 'Open') === requestView)
+	);
+	let recentLimit = $state(5);
+	let scrollY = 0;
+	let origin = '';
+	let railScroll = 0;
+	async function openItem(id: string, button: HTMLElement) {
+		scrollY = window.scrollY;
+		origin = button.id;
+		railScroll = document.getElementById('inventory-activity')?.scrollTop ?? 0;
+		selected = id;
+		message = '';
+		editing = '';
+		await tick();
+		document.getElementById('inventory-title')?.focus();
+		document.getElementById('inventory-title')?.scrollIntoView();
+	}
+	async function back() {
+		const id = origin;
+		selected = '';
+		editDetails = false;
+		message = '';
+		await tick();
+		(document.getElementById(id || '') ?? document.getElementById('inventory-title'))?.focus({
+			preventScroll: true
+		});
+		document.getElementById('inventory-activity')?.scrollTo(0, railScroll);
+		window.scrollTo(0, scrollY);
+	}
 	let editing = $state('');
 	let loading = $state(true);
 	let saving = $state(false);
@@ -39,11 +77,6 @@
 	);
 	const active = $derived(items.find((item) => item.id === selected));
 
-	function photo(url: string) {
-		return url.startsWith('/media/')
-			? 'https://colab-inventory.randall-d53.workers.dev' + url
-			: url;
-	}
 	async function read(url: string) {
 		const response = await fetch(url);
 		if (!response.ok) throw new Error();
@@ -55,12 +88,12 @@
 		requestError = '';
 		try {
 			items = (await read(api)) as Item[];
-			if (admin) {
-				try {
-					requests = (await read(api + '?requests')) as InventoryRequest[];
-				} catch {
-					requestError = 'Could not load requests. Try Refresh.';
-				}
+			try {
+				requests = (await read(
+					api + (admin ? '?requests' : '?announcements')
+				)) as InventoryRequest[];
+			} catch {
+				requestError = 'Could not load recent activity. Try Refresh.';
 			}
 		} catch {
 			message = 'Could not load inventory. Try Refresh.';
@@ -72,182 +105,423 @@
 		void refresh();
 	});
 
+	async function post(form: FormData) {
+		const response = await fetch(api, { method: 'POST', body: form });
+		const result = (await response.json()) as {
+			saved?: boolean;
+			message?: string;
+			tracking?: InventoryRequest['tracking'];
+		};
+		if (!response.ok || !result.saved)
+			throw new Error(result.message || 'Could not confirm the update. Refresh before retrying.');
+		return result;
+	}
+
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		if (saving || loading) return;
 		const form = new FormData(event.currentTarget as HTMLFormElement);
 		saving = true;
 		message = '';
+		let detailsSaved = false;
 		try {
-			const response = await fetch(api, { method: 'POST', body: form });
-			const result = (await response.json()) as { saved?: boolean; message?: string };
-			if (!response.ok || !result.saved) {
-				message = result.message || 'Could not confirm the update.';
+			if (form.get('action') === 'track') {
+				const row = requests.find((r) => r.id === form.get('request'))!;
+				const result = await post(form);
+				if (!result.tracking) throw new Error('Refresh to confirm the request update.');
+				row.tracking = result.tracking;
+				message = 'Request saved · ' + row.tracking.status;
 				return;
-			}
-			if (form.get('action') === 'link') {
+			} else if (form.get('action') === 'link') {
+				await post(form);
 				const row = requests.find((r) => r.id === form.get('request'));
 				if (row) row.itemId = String(form.get('id'));
 				editing = '';
-			} else {
-				const item = items.find((i) => i.id === form.get('id'))!;
-				if (form.get('action') === 'quantity') {
-					item.quantity = Number(form.get('quantity'));
-					item.inStock = item.quantity > 0;
-				} else item.condition = String(form.get('condition'));
+			} else if (active) {
+				const item = active;
+				const keys = ['name', 'location', 'description', 'quantity'] as const;
+				for (const key of keys) form.set('previous-' + key, String(item[key] ?? ''));
+				if (keys.some((key) => String(form.get(key)).trim() !== String(item[key] ?? ''))) {
+					await post(form);
+					detailsSaved = true;
+					item.name = String(form.get('name')).trim();
+					item.location = String(form.get('location')).trim();
+					item.description = String(form.get('description')).trim();
+					item.quantity = form.get('quantity') ? Number(form.get('quantity')) : null;
+					item.inStock = item.quantity === null || item.quantity > 0;
+					items.sort((a, b) => a.name.localeCompare(b.name));
+				}
+				if (form.get('condition') !== item.condition) {
+					form.set('action', 'condition');
+					form.set('previous', item.condition);
+					await post(form);
+					item.condition = String(form.get('condition'));
+				}
+				editDetails = false;
 			}
 			message = 'Saved.';
-		} catch {
-			message = 'Could not confirm the update. Refresh before retrying.';
+		} catch (cause) {
+			message =
+				(detailsSaved ? 'Catalog details saved. Condition update unconfirmed. ' : '') +
+				(cause instanceof Error ? cause.message : 'Refresh before retrying.');
 		} finally {
 			saving = false;
 		}
 	}
 </script>
 
-<section class="inventory" aria-labelledby="inventory-title">
-	<header>
-		<h2 id="inventory-title">Inventory</h2>
-		<button disabled={loading || saving} onclick={refresh}>Refresh</button>
-	</header>
-	<p role="status">{loading ? 'Loading inventory…' : saving ? 'Saving…' : message}</p>
-	{#if admin}
-		<details>
-			<summary>Repair & restock requests ({requests.length})</summary>
-			{#if requestError}<p>{requestError}</p>{/if}
-			{#each requests as request (request.id)}
-				<article>
-					<strong>{request.type} · {request.date}</strong>
-					<p>{request.description}</p>
-					<p>
-						{items.find((item) => item.id === request.itemId)?.name ||
-							(request.itemId ? 'Item unavailable' : 'No linked item')}
-					</p>
-					<button
-						disabled={saving}
-						onclick={() => (editing = editing === request.id ? '' : request.id)}
-						>{editing === request.id ? 'Cancel' : 'Edit item link'}</button
-					>
-					{#if editing === request.id}
-						<form onsubmit={save}>
-							<input type="hidden" name="action" value="link" />
-							<input type="hidden" name="request" value={request.id} />
-							<input type="hidden" name="previous" value={request.itemId} />
-							<InventoryPicker {items} selected={request.itemId} />
-							<button disabled={saving || loading}>Save link</button>
-						</form>
-					{/if}
-				</article>
+{#snippet manage(request: InventoryRequest)}
+	{#if admin && request.tracking}
+		{@const state = request.tracking}
+		<details class="tracking">
+			<summary>{state.status} · Manage request ({state.notes.length} notes)</summary>
+			{#each state.notes as note, index (index)}
+				<p>{note.text}</p>
+				<small>{note.author} · {new Date(note.date).toLocaleString()}</small>
 			{/each}
+			{#key state.version}
+				<form onsubmit={save}>
+					<input type="hidden" name="action" value="track" />
+					<input type="hidden" name="request" value={request.id} />
+					<input type="hidden" name="version" value={state.version} />
+					<label
+						>Status<select name="status" value={state.status} disabled={saving}>
+							{#each requestStatuses as status (status)}<option>{status}</option>{/each}
+						</select></label
+					>
+					<label
+						>Add admin note<textarea name="note" maxlength="4000" rows="3" disabled={saving}
+						></textarea></label
+					>
+					<button disabled={loading || saving}>Save request</button>
+				</form>
+			{/key}
 		</details>
 	{/if}
-	{#if active}
-		<header>
-			<h3>{active.name}</h3>
-			<button disabled={saving} onclick={() => (selected = '')}>Back to catalog</button>
-		</header>
-		<p>{[active.location, ...active.category].filter(Boolean).join(' · ')}</p>
-		<p>{active.description}</p>
-		<div class="photos">
-			{#each active.images as image, i (i)}<img
-					loading="lazy"
-					src={photo(image)}
-					alt={active.name}
-				/>{/each}
-		</div>
-		{#if admin}
-			<div class="grid">
-				<form onsubmit={save}>
-					<input type="hidden" name="action" value="quantity" />
-					<input type="hidden" name="id" value={active.id} />
-					<input type="hidden" name="previous" value={active.quantity ?? ''} />
-					<label
-						>Quantity<input
-							type="number"
-							name="quantity"
-							min="0"
-							step="1"
-							value={active.quantity ?? ''}
-							placeholder="Uncounted"
-							required
-						/></label
-					>
-					<button disabled={loading || saving}>Save quantity</button>
-				</form>
-				<form onsubmit={save}>
-					<input type="hidden" name="action" value="condition" />
-					<input type="hidden" name="id" value={active.id} />
-					<input type="hidden" name="previous" value={active.condition} />
-					<label
-						>Condition<select name="condition" value={active.condition}
-							>{#each conditions as option (option)}<option>{option}</option>{/each}</select
-						></label
-					>
-					<button disabled={loading || saving}>Save condition</button>
-				</form>
-			</div>
-			<h3>Linked requests</h3>
-			{#each requests.filter((r) => r.itemId === selected) as request (request.id)}
-				<article>
-					<strong>{request.date} · {request.type}</strong>
-					<p>{request.description}</p>
-				</article>
-			{:else}<p>{requestError || 'No linked requests.'}</p>{/each}
-		{:else}<p>Quantity {active.quantity ?? 'uncounted'} · {active.condition}</p>{/if}
-	{:else}
-		<input
-			type="search"
-			aria-label="Search inventory"
-			placeholder="Search name, description or ID"
-			bind:value={query}
-		/>
-		<div class="filters">
-			<select aria-label="Category" bind:value={category}
-				><option value="">All categories</option>{#each categories as option (option)}<option
-						>{option}</option
-					>{/each}</select
-			>
-			<select aria-label="Location" bind:value={location}
-				><option value="">All locations</option>{#each locations as option (option)}<option
-						>{option}</option
-					>{/each}</select
-			>
-			<select aria-label="Stock" bind:value={stock}
-				><option value="">All stock</option><option value="in">In stock</option><option value="out"
-					>Out of stock</option
-				></select
-			>
-			<select aria-label="Condition" bind:value={condition}
-				><option value="">All conditions</option>{#each conditions as option (option)}<option
-						>{option}</option
-					>{/each}</select
-			>
-		</div>
-		<p>{matches.length} items</p>
-		<div class="grid">
-			{#each matches.slice(0, limit) as item (item.id)}
-				<button
-					class="item"
-					onclick={() => {
-						selected = item.id;
-						message = '';
-						document.getElementById('inventory-title')?.scrollIntoView();
-					}}
+{/snippet}
+
+<div class="inventory-layout" class:colab-schedule-layout={!active}>
+	{#if !active}
+		<aside id="inventory-activity" class="colab-events-rail recent" aria-label="Inventory activity">
+			<h3>{admin ? 'Recent requests & new tools' : 'New tool announcements'}</h3>
+			{#if requestError}<p>{requestError}</p>{/if}
+			{#if admin}
+				<select
+					class="request-filter"
+					aria-label="Inventory activity view"
+					bind:value={requestView}
+					onchange={() => (recentLimit = 5)}
+					disabled={saving}
 				>
-					{#if item.image}<img loading="lazy" src={photo(item.image)} alt="" />{/if}
-					<span
-						><strong>{item.name}</strong><small>{item.location}</small><small
-							>Qty {item.quantity ?? 'uncounted'} · {item.condition}</small
-						></span
-					>
-				</button>
+					<option value="Open">Active feed</option>
+					<option value="Completed">Completed requests</option>
+					<option value="Archived">Archived requests</option>
+				</select>
+			{/if}
+			{#each railEntries.slice(0, recentLimit) as request (request.id)}
+				{@const linked = items.find((item) => item.id === request.itemId)}
+				<article>
+					<strong>{request.type === toolRequest ? 'Repair & restock' : request.type}</strong>
+					<small>{request.date}</small>
+					{#if request.description.length > 150}
+						<details>
+							<summary>{request.description.slice(0, 120)}…</summary>
+							<p>{request.description}</p>
+						</details>
+					{:else}<p>{request.description}</p>{/if}
+					{#if linked}
+						<button
+							class="text-link"
+							id={'request-' + request.id}
+							disabled={saving}
+							onclick={(event) => openItem(linked.id, event.currentTarget)}>{linked.name} →</button
+						>
+					{/if}
+					{#if admin}
+						<button
+							class="text-link"
+							disabled={saving}
+							onclick={() => (editing = editing === request.id ? '' : request.id)}
+							>{editing === request.id ? 'Cancel' : linked ? 'Edit item link' : 'Link item'}</button
+						>
+						{#if editing === request.id}
+							<form onsubmit={save}>
+								<input type="hidden" name="action" value="link" />
+								<input type="hidden" name="request" value={request.id} />
+								<input type="hidden" name="previous" value={request.itemId} />
+								<InventoryPicker {items} selected={request.itemId} />
+								<button disabled={saving || loading}>Save link</button>
+							</form>
+						{/if}
+					{/if}
+					{@render manage(request)}
+				</article>
+			{:else}
+				{#if !requestError}<p>{loading ? 'Loading…' : 'No recent activity.'}</p>{/if}
 			{/each}
-		</div>
-		{#if matches.length > limit}<button onclick={() => (limit += 30)}>Show more items</button>{/if}
+			{#if railEntries.length > recentLimit}<button onclick={() => (recentLimit += 5)}
+					>Show older</button
+				>{/if}
+		</aside>
 	{/if}
-</section>
+	<section class="inventory" aria-labelledby="inventory-title">
+		<header>
+			{#if active}
+				<nav id="inventory-title" tabindex="-1" aria-label="Breadcrumb">
+					<button class="text-link" disabled={saving} onclick={back}>Inventory</button>
+					<span aria-hidden="true"> / </span><span aria-current="page">{active.name}</span>
+				</nav>
+			{:else}<h2 id="inventory-title" tabindex="-1">Inventory</h2>{/if}
+			<button disabled={loading || saving || editDetails} onclick={refresh}>Refresh</button>
+		</header>
+		<p role="status">{loading ? 'Loading inventory…' : saving ? 'Saving…' : message}</p>
+		{#if active}
+			<header>
+				<h2>{active.name}</h2>
+				{#if admin && !editDetails}<button
+						disabled={loading}
+						onclick={() => {
+							message = '';
+							editDetails = true;
+						}}>Edit details</button
+					>{/if}
+			</header>
+			{#if admin && editDetails}
+				<form onsubmit={save}>
+					<input type="hidden" name="action" value="details" />
+					<input type="hidden" name="id" value={active.id} />
+					<fieldset disabled={saving}>
+						<label>Name<input name="name" value={active.name} required maxlength="255" /></label>
+						<label
+							>Location<input
+								name="location"
+								list="inventory-locations"
+								value={active.location}
+								maxlength="255"
+							/></label
+						>
+						<datalist id="inventory-locations"
+							>{#each locations as place (place)}<option value={place}></option>{/each}</datalist
+						>
+						<label
+							>Description<textarea
+								name="description"
+								rows="4"
+								maxlength="10000"
+								value={active.description}></textarea></label
+						>
+						<div class="grid">
+							<label
+								>Quantity<input
+									type="number"
+									name="quantity"
+									min="0"
+									step="1"
+									placeholder="Uncounted"
+									required={active.quantity !== null}
+									value={active.quantity ?? ''}
+								/></label
+							>
+							<label
+								>Condition<select name="condition" value={active.condition}
+									>{#each conditions as option (option)}<option>{option}</option>{/each}</select
+								></label
+							>
+						</div>
+						<div>
+							<button type="submit">Save changes</button>
+							<button
+								type="button"
+								class="text-link"
+								onclick={() => {
+									editDetails = false;
+									message = '';
+								}}>Cancel</button
+							>
+						</div>
+					</fieldset>
+				</form>
+			{:else}
+				<p>{[active.location, ...active.category].filter(Boolean).join(' · ')}</p>
+				<p>Quantity {active.quantity ?? 'uncounted'} · {active.condition}</p>
+				<p>{active.description}</p>
+			{/if}
+			<div class="photos">
+				{#each active.images as image, i (i)}<img
+						loading="lazy"
+						src={image}
+						alt={active.name}
+					/>{/each}
+			</div>
+			{#if admin}
+				<h3>Linked activity</h3>
+				{#each requests.filter((r) => r.itemId === selected) as request (request.id)}
+					<article>
+						<strong>{request.date} · {request.type}</strong>
+						<p>{request.description}</p>
+						{@render manage(request)}
+					</article>
+				{:else}<p>{requestError || 'No linked activity.'}</p>{/each}
+			{/if}
+		{:else}
+			<input
+				type="search"
+				aria-label="Search inventory"
+				placeholder="Search name, description or ID"
+				bind:value={query}
+			/>
+			<div class="filters">
+				<select aria-label="Category" bind:value={category}
+					><option value="">All categories</option>{#each categories as option (option)}<option
+							>{option}</option
+						>{/each}</select
+				>
+				<select aria-label="Location" bind:value={location}
+					><option value="">All locations</option>{#each locations as option (option)}<option
+							>{option}</option
+						>{/each}</select
+				>
+				<select aria-label="Stock" bind:value={stock}
+					><option value="">All stock</option><option value="in">In stock</option><option
+						value="out">Out of stock</option
+					></select
+				>
+				<select aria-label="Condition" bind:value={condition}
+					><option value="">All conditions</option>{#each conditions as option (option)}<option
+							>{option}</option
+						>{/each}</select
+				>
+			</div>
+			<p>{matches.length} items</p>
+			<div class="grid">
+				{#each matches.slice(0, limit) as item (item.id)}
+					<button
+						class="item"
+						id={'item-' + item.id}
+						disabled={saving}
+						onclick={(event) => openItem(item.id, event.currentTarget)}
+					>
+						{#if item.image}<img loading="lazy" src={item.image} alt="" />{/if}
+						<span
+							><strong>{item.name}</strong><small>{item.location}</small><small
+								>Qty {item.quantity ?? 'uncounted'} · {item.condition}</small
+							></span
+						>
+					</button>
+				{/each}
+			</div>
+			{#if matches.length > limit}<button onclick={() => (limit += 30)}>Show more items</button
+				>{/if}
+		{/if}
+	</section>
+	{#if !active}
+		<aside class="intake" aria-label="Inventory intake">
+			<a
+				href="https://forms.monday.com/forms/809ecdd5e6de6af91f438494fa69386e?r=use1"
+				target="_blank"
+				rel="noopener noreferrer"
+				aria-label="New Item intake form (opens in a new tab)">New Item intake form ↗</a
+			>
+		</aside>
+	{/if}
+</div>
 
 <style>
+	.intake {
+		grid-row: 1;
+		min-width: 0;
+	}
+	.intake a {
+		display: block;
+		padding: 1rem;
+		border-radius: 0.8rem;
+		background: #194639;
+		color: white;
+		font-weight: 700;
+		font-size: 0.9rem;
+		text-align: center;
+	}
+	.intake a:hover {
+		background: #2a5c4b;
+	}
+	@media (min-width: 1100px) {
+		.intake {
+			grid-column: 3;
+			position: sticky;
+			top: 6rem;
+		}
+	}
+	.request-filter {
+		width: 100%;
+		margin-top: 0.65rem;
+	}
+	.tracking {
+		margin-top: 0.6rem;
+	}
+	.tracking small {
+		margin-bottom: 0.8rem;
+		color: #536159;
+	}
+	.recent {
+		overflow-wrap: anywhere;
+		font-size: 0.82rem;
+		align-self: start;
+	}
+	.recent h3 {
+		font-size: 1rem;
+	}
+	.recent article {
+		background: white;
+		padding: 0.65rem;
+	}
+	.recent details {
+		padding: 0;
+		border: none;
+		margin: 0.5rem 0;
+	}
+	.recent .text-link {
+		display: block;
+		width: 100%;
+		overflow-wrap: anywhere;
+	}
+	.text-link {
+		color: #194639;
+		background: transparent;
+		border: none;
+		padding: 0.3rem 0;
+		text-align: left;
+		text-decoration: underline;
+	}
+	nav {
+		font-size: 0.85rem;
+		scroll-margin-top: 7rem;
+	}
+	fieldset {
+		display: grid;
+		min-width: 0;
+		gap: 0.8rem;
+		border: none;
+		margin: 0;
+		padding: 0;
+	}
+	textarea {
+		resize: vertical;
+	}
+	@media (min-width: 1100px) {
+		.recent {
+			max-height: calc(100vh - 8rem);
+			overflow: auto;
+			top: 6rem;
+		}
+	}
+	@media (max-width: 1099px) {
+		.recent {
+			position: static;
+			max-height: 18rem;
+			overflow: auto;
+		}
+	}
+
 	.inventory,
 	form,
 	label {
@@ -287,6 +561,7 @@
 		display: none;
 	}
 	input,
+	textarea,
 	select,
 	button {
 		min-width: 0;

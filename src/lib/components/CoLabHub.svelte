@@ -109,7 +109,9 @@
 			</div>
 		</div>
 	{:else if activeSubpage === 'inventory'}
-		<InventoryPanel admin={viewerCapabilities.isAdmin && !isViewingAs} />
+		{#key viewerCapabilities.isAdmin && !isViewingAs}
+			<InventoryPanel admin={viewerCapabilities.isAdmin && !isViewingAs} />
+		{/key}
 	{:else if activeSubpage === 'retail'}
 		<RetailPanel canManage={viewerCapabilities.isAdmin && !isViewingAs} />
 	{:else if activeSubpage === 'resources'}

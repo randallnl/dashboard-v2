@@ -62,7 +62,8 @@ export function mapActivity(item: Item): Activity {
 		submitDate: text(values, COLUMNS.submitDate),
 		description:
 			text(values, COLUMNS.description) ||
-			(types.length && text(values, COLUMNS.feedback)) ||
+			((types.length || text(values, COLUMNS.type) === 'New Tool Announcement') &&
+				text(values, COLUMNS.feedback)) ||
 			item.name,
 		memberId: parseActivityMemberId(text(values, COLUMNS.person))
 	};
