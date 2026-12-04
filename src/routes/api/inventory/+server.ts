@@ -1,3 +1,4 @@
+import { hashToken } from '$lib/server/security/tokens';
 import { error, json } from '@sveltejs/kit';
 import {
 	loadMemberContext,
@@ -70,13 +71,16 @@ async function requests(env: Env, includeRequests = true): Promise<InventoryRequ
 
 export const GET: RequestHandler = async ({ locals, platform, url, setHeaders }) => {
 	const env = platform!.env;
-	const context = await loadMemberContext({ session: locals.session, env });
 	setHeaders({ 'cache-control': 'private, no-store' });
-	if (url.searchParams.has('announcements')) return json(await requests(env, false));
-	if (url.searchParams.has('requests')) {
-		requireAdmin(context);
-		requireWritableMemberView(context);
-		return json(await requests(env));
+	if (url.search !== '?kiosk') {
+		const context = await loadMemberContext({ session: locals.session, env });
+
+		if (url.searchParams.has('announcements')) return json(await requests(env, false));
+		if (url.searchParams.has('requests')) {
+			requireAdmin(context);
+			requireWritableMemberView(context);
+			return json(await requests(env));
+		}
 	}
 	const [catalog, rows] = await Promise.all([
 		readInventory(env.INVENTORY_DB),
@@ -93,13 +97,28 @@ export const GET: RequestHandler = async ({ locals, platform, url, setHeaders })
 
 export const POST: RequestHandler = async ({ locals, platform, request }) => {
 	const env = platform!.env;
-	const context = await loadMemberContext({ session: locals.session, env });
-	requireAdmin(context);
-	requireWritableMemberView(context);
+	const kiosk = new URL(request.url).search === '?kiosk';
+	let author = '';
+	if (kiosk) {
+		const code = env.INVENTORY_KIOSK_CODE;
+		if (
+			!code ||
+			code.length < 16 ||
+			locals.session?.viewedMemberId ||
+			(await hashToken(request.headers.get('x-inventory-code') ?? '')) !== (await hashToken(code))
+		)
+			error(403, 'Check the inventory staff code.');
+	} else {
+		const context = await loadMemberContext({ session: locals.session, env });
+		requireAdmin(context);
+		requireWritableMemberView(context);
+		author = context.viewer.preferredName;
+	}
 	const data = await request.formData();
 	const field = (key: string) => String(data.get(key) ?? '').trim();
 	const id = field('id');
 	const action = field('action');
+	if (kiosk && action !== 'details' && action !== 'condition') error(403, 'Item edits only.');
 	if (action === 'track') {
 		const status = field('status');
 		const note = field('note');
@@ -115,7 +134,7 @@ export const POST: RequestHandler = async ({ locals, platform, request }) => {
 		if (note)
 			notes.push({
 				text: note,
-				author: context.viewer.preferredName,
+				author,
 				date: new Date().toISOString()
 			});
 		const tracking = { status, notes, version: previous.version + 1 };

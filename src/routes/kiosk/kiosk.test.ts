@@ -29,6 +29,7 @@ afterEach(() => vi.restoreAllMocks());
 
 it('returns only abbreviated eligible names and IDs', async () => {
 	members();
+	vi.spyOn(MondayClient.prototype, 'request').mockResolvedValue({ boards: [] });
 	expect(
 		await load({ platform, setHeaders: vi.fn() } as unknown as Parameters<typeof load>[0])
 	).toMatchObject({
@@ -108,4 +109,66 @@ it('rejects multiple feedback categories', async () => {
 	});
 	fields.append('activity', 'Opportunities');
 	expect(await submit(fields)).toMatchObject({ status: 400 });
+});
+
+it('only exposes announcement text and keeps check-in available if the feed fails', async () => {
+	members();
+	const items = [
+		'Member Announcement',
+		'New Tool Announcement',
+		'Snack Requests',
+		'Member Announcement, Other'
+	].map((label, index) => ({
+		id: String(index),
+		name: 'Private submitter',
+		column_values: [
+			{ id: 'dropdown_mm9q4f28', text: label },
+			{ id: 'long_texta8lzlxn7', text: 'Notice' }
+		]
+	}));
+	const api = vi
+		.spyOn(MondayClient.prototype, 'request')
+		.mockResolvedValue({ boards: [{ items_page: { items } }] });
+	const read = () =>
+		load({ platform, setHeaders: vi.fn() } as unknown as Parameters<typeof load>[0]);
+	const page = await read();
+	expect(await page?.announcements).toEqual(
+		['New Tool Announcement', 'Member Announcement'].map((label) => ({
+			label,
+			body: 'Notice',
+			date: ''
+		}))
+	);
+	api.mockRejectedValue(new Error('Offline'));
+	const unavailable = await read();
+	expect(await unavailable?.announcements).toBeNull();
+	expect(unavailable?.members).toHaveLength(3);
+});
+
+it('requests non-admin events and exposes only CoLab event summaries', async () => {
+	members();
+	vi.spyOn(MondayClient.prototype, 'request').mockResolvedValue({ boards: [] });
+	const { ProjectEventRepository } = await import('$lib/server/db');
+	const records = ['CoLab', '', 'Elsewhere'].map((location, i) => ({
+		location,
+		title: 'Workshop',
+		dateValue: '2030-01-01',
+		record: { description: i === 1 ? 'Hosted by COLAB' : '', private: 'hidden' }
+	}));
+	const list = vi
+		.spyOn(ProjectEventRepository.prototype, 'list')
+		.mockResolvedValue(
+			records as unknown as Awaited<ReturnType<InstanceType<typeof ProjectEventRepository>['list']>>
+		);
+	const page = await load({
+		platform: { env: { ...platform.env, DB: {} } },
+		setHeaders: vi.fn()
+	} as unknown as Parameters<typeof load>[0]);
+	expect(list).toHaveBeenCalledWith({
+		fromDate: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
+		includeAdminOnly: false
+	});
+	expect(await page?.events).toEqual(
+		['CoLab', ''].map((location) => ({ location, title: 'Workshop', date: '2030-01-01' }))
+	);
 });

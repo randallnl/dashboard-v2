@@ -9,9 +9,13 @@
 		type InventoryItem,
 		type InventoryRequest
 	} from '$lib/inventory';
-	let { admin }: { admin: boolean } = $props();
+	let {
+		admin,
+		kiosk,
+		staffEdit = false
+	}: { admin: boolean; kiosk?: 'station' | 'guest'; staffEdit?: boolean } = $props();
 	type Item = InventoryItem & { condition: string };
-	const api = resolve('/api/inventory');
+	const api = $derived(resolve('/api/inventory') + (kiosk ? '?kiosk' : ''));
 	let items = $state<Item[]>([]);
 	let requests = $state<InventoryRequest[]>([]);
 	let query = $state('');
@@ -69,7 +73,7 @@
 				(!condition || item.condition === condition) &&
 				(!stock || item.inStock === (stock === 'in')) &&
 				(!location || item.location === location) &&
-				[item.name, item.id, item.description]
+				[item.name, item.id, item.description, item.location, ...item.category]
 					.join(' ')
 					.toLowerCase()
 					.includes(query.trim().toLowerCase())
@@ -88,6 +92,7 @@
 		requestError = '';
 		try {
 			items = (await read(api)) as Item[];
+			if (kiosk) return;
 			try {
 				requests = (await read(
 					api + (admin ? '?requests' : '?announcements')
@@ -101,12 +106,49 @@
 			loading = false;
 		}
 	}
+	function clearFilters() {
+		query = category = condition = stock = location = '';
+		limit = 30;
+	}
 	onMount(() => {
 		void refresh();
+		if (!kiosk) return;
+		let last = Date.now();
+		const touch = () => {
+			last = Date.now();
+		};
+		const events = ['pointerdown', 'keydown', 'input', 'scroll'];
+		for (const event of events) window.addEventListener(event, touch, true);
+		const timer = setInterval(() => {
+			if (saving) {
+				touch();
+				return;
+			}
+			if (Date.now() - last < 180000) return;
+			touch();
+			if (kiosk === 'guest') {
+				window.location.replace(resolve('/kiosk'));
+				return;
+			}
+			selected = '';
+			editDetails = false;
+			clearFilters();
+			window.scrollTo(0, 0);
+			if (!loading) void refresh();
+		}, 5000);
+		return () => {
+			clearInterval(timer);
+			for (const event of events) window.removeEventListener(event, touch, true);
+		};
 	});
 
-	async function post(form: FormData) {
-		const response = await fetch(api, { method: 'POST', body: form });
+	async function post(form: FormData, code = '') {
+		const response = await fetch(api, {
+			method: 'POST',
+			body: form,
+			redirect: 'error',
+			headers: kiosk ? { 'x-inventory-code': code } : undefined
+		});
 		const result = (await response.json()) as {
 			saved?: boolean;
 			message?: string;
@@ -139,10 +181,15 @@
 				editing = '';
 			} else if (active) {
 				const item = active;
+				const input = (event.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>(
+					'input[type=password]'
+				);
+				const code = input?.value ?? '';
+				if (input) input.value = '';
 				const keys = ['name', 'location', 'description', 'quantity'] as const;
 				for (const key of keys) form.set('previous-' + key, String(item[key] ?? ''));
 				if (keys.some((key) => String(form.get(key)).trim() !== String(item[key] ?? ''))) {
-					await post(form);
+					await post(form, code);
 					detailsSaved = true;
 					item.name = String(form.get('name')).trim();
 					item.location = String(form.get('location')).trim();
@@ -154,7 +201,7 @@
 				if (form.get('condition') !== item.condition) {
 					form.set('action', 'condition');
 					form.set('previous', item.condition);
-					await post(form);
+					await post(form, code);
 					item.condition = String(form.get('condition'));
 				}
 				editDetails = false;
@@ -200,8 +247,12 @@
 	{/if}
 {/snippet}
 
-<div class="inventory-layout" class:colab-schedule-layout={!active}>
-	{#if !active}
+<div
+	class="inventory-layout"
+	class:station={!!kiosk}
+	class:colab-schedule-layout={!active && !kiosk}
+>
+	{#if !active && !kiosk}
 		<aside id="inventory-activity" class="colab-events-rail recent" aria-label="Inventory activity">
 			<h3>{admin ? 'Recent requests & new tools' : 'New tool announcements'}</h3>
 			{#if requestError}<p>{requestError}</p>{/if}
@@ -271,14 +322,16 @@
 					<button class="text-link" disabled={saving} onclick={back}>Inventory</button>
 					<span aria-hidden="true"> / </span><span aria-current="page">{active.name}</span>
 				</nav>
-			{:else}<h2 id="inventory-title" tabindex="-1">Inventory</h2>{/if}
+			{:else}<h2 id="inventory-title" tabindex="-1">
+					{kiosk ? 'Find tools & materials' : 'Inventory'}
+				</h2>{/if}
 			<button disabled={loading || saving || editDetails} onclick={refresh}>Refresh</button>
 		</header>
 		<p role="status">{loading ? 'Loading inventory…' : saving ? 'Saving…' : message}</p>
 		{#if active}
 			<header>
 				<h2>{active.name}</h2>
-				{#if admin && !editDetails}<button
+				{#if (admin || staffEdit) && !editDetails}<button
 						disabled={loading}
 						onclick={() => {
 							message = '';
@@ -286,7 +339,7 @@
 						}}>Edit details</button
 					>{/if}
 			</header>
-			{#if admin && editDetails}
+			{#if (admin || staffEdit) && editDetails}
 				<form onsubmit={save}>
 					<input type="hidden" name="action" value="details" />
 					<input type="hidden" name="id" value={active.id} />
@@ -329,6 +382,10 @@
 							>
 						</div>
 						<div>
+							{#if kiosk}<label
+									>Inventory staff code<input type="password" required autocomplete="off" /></label
+								>
+								<p>Unsaved edits clear after 3 minutes of inactivity.</p>{/if}
 							<button type="submit">Save changes</button>
 							<button
 								type="button"
@@ -342,7 +399,9 @@
 					</fieldset>
 				</form>
 			{:else}
-				<p>{[active.location, ...active.category].filter(Boolean).join(' · ')}</p>
+				{#if kiosk}<strong class="place">{active.location || 'Location not recorded'}</strong>
+					<p>{active.category.join(' · ')}</p>
+				{:else}<p>{[active.location, ...active.category].filter(Boolean).join(' · ')}</p>{/if}
 				<p>Quantity {active.quantity ?? 'uncounted'} · {active.condition}</p>
 				<p>{active.description}</p>
 			{/if}
@@ -367,7 +426,7 @@
 			<input
 				type="search"
 				aria-label="Search inventory"
-				placeholder="Search name, description or ID"
+				placeholder="Search item, category, location or ID"
 				bind:value={query}
 			/>
 			<div class="filters">
@@ -392,7 +451,14 @@
 						>{/each}</select
 				>
 			</div>
-			<p>{matches.length} items</p>
+			{#if kiosk}<header>
+					<p aria-live="polite">{matches.length} items</p>
+					<button onclick={clearFilters}>Clear search & filters</button>
+				</header>
+				{#if !loading && !matches.length && !message}<p>
+						No matching items. Try another name or clear the filters.
+					</p>{/if}
+			{:else}<p>{matches.length} items</p>{/if}
 			<div class="grid">
 				{#each matches.slice(0, limit) as item (item.id)}
 					<button
@@ -403,9 +469,9 @@
 					>
 						{#if item.image}<img loading="lazy" src={item.image} alt="" />{/if}
 						<span
-							><strong>{item.name}</strong><small>{item.location}</small><small
-								>Qty {item.quantity ?? 'uncounted'} · {item.condition}</small
-							></span
+							><strong>{item.name}</strong><small class:place={!!kiosk}
+								>{item.location || (kiosk ? 'Location not recorded' : '')}</small
+							><small>Qty {item.quantity ?? 'uncounted'} · {item.condition}</small></span
 						>
 					</button>
 				{/each}
@@ -414,7 +480,7 @@
 				>{/if}
 		{/if}
 	</section>
-	{#if !active}
+	{#if !active && !kiosk}
 		<aside class="intake" aria-label="Inventory intake">
 			<a
 				href="https://forms.monday.com/forms/809ecdd5e6de6af91f438494fa69386e?r=use1"
@@ -427,6 +493,39 @@
 </div>
 
 <style>
+	.station {
+		overflow-wrap: anywhere;
+	}
+	.station :is(button, select, input) {
+		font-size: 1rem;
+		min-height: 3rem;
+	}
+	.station input[type='search'] {
+		font-size: 1.2rem;
+		padding: 1rem;
+	}
+	.station .item {
+		padding: 1rem;
+		min-height: 8rem;
+	}
+	.station .place {
+		display: block;
+		width: fit-content;
+		background: #def1e4;
+		color: #174637;
+		border-radius: 0.5rem;
+		padding: 0.4rem 0.65rem;
+		font-size: 1rem;
+		font-weight: 750;
+	}
+	.station strong.place {
+		font-size: 1.35rem;
+	}
+	.station .item img {
+		width: 4.5rem;
+		height: 4.5rem;
+	}
+
 	.intake {
 		grid-row: 1;
 		min-width: 0;
@@ -446,7 +545,7 @@
 	}
 	@media (min-width: 1100px) {
 		.intake {
-			grid-column: 3;
+			grid-column: 1;
 			position: sticky;
 			top: 6rem;
 		}
@@ -509,6 +608,7 @@
 	}
 	@media (min-width: 1100px) {
 		.recent {
+			grid-area: 1 / 3;
 			max-height: calc(100vh - 8rem);
 			overflow: auto;
 			top: 6rem;

@@ -4,7 +4,7 @@ import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals, platform, route }) => {
 	const session = locals.session;
-	if (!session || route.id === '/kiosk') {
+	if (!session || route.id === '/kiosk' || route.id === '/kiosk/inventory') {
 		return {
 			session: null,
 			member: null,

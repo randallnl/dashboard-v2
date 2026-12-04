@@ -10,6 +10,7 @@ import type { AuthenticatedSession } from '$lib/server/auth/types';
 
 declare global {
 	interface Env {
+		INVENTORY_KIOSK_CODE?: string;
 		DISCORD_BOT_TOKEN?: string;
 		DISCORD_GUILD_ID?: string;
 		COLAB_DISCORD_PUBLIC_KEY: string;

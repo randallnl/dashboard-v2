@@ -2,7 +2,12 @@ import { requestCategories, type InventoryChoice } from '$lib/inventory';
 import { fail } from '@sveltejs/kit';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { MemberDirectory } from '$lib/server/monday/members';
-import { ACTIVITY_BOARD_ID, ACTIVITY_TYPES_COLUMN } from '$lib/server/monday/activity';
+import { ProjectEventRepository } from '$lib/server/db';
+import {
+	ActivityDirectory,
+	ACTIVITY_BOARD_ID,
+	ACTIVITY_TYPES_COLUMN
+} from '$lib/server/monday/activity';
 import type { Actions, PageServerLoad } from './$types';
 
 const memberships = [
@@ -49,11 +54,30 @@ export const load: PageServerLoad = async ({ platform, setHeaders }) => {
 			.all<InventoryChoice>()
 			.then((result) => result.results)
 			.catch(() => [])) ?? [];
+	const db = platform?.env.DB;
+	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+	const events = db
+		? new ProjectEventRepository(db)
+				.list({ fromDate: today, includeAdminOnly: false })
+				.then((records) =>
+					records
+						.filter((r) =>
+							[r.location, r.title, r.record.description].some(
+								(v) => typeof v === 'string' && /colab/i.test(v)
+							)
+						)
+						.slice(0, 5)
+						.map((r) => ({ date: r.dateValue, title: r.title, location: r.location }))
+				)
+				.catch(() => null)
+		: null;
+	const common = { inventory, activities, feedbackTypes, events };
 	try {
 		const client = new MondayClient(await mondayToken(platform!.env.MONDAY_API_TOKEN));
-		return { inventory, activities, feedbackTypes, members: await directory(client) };
+		const announcements = new ActivityDirectory(client).announcements().catch(() => null);
+		return { ...common, announcements, members: await directory(client).catch(() => []) };
 	} catch {
-		return { inventory, activities, feedbackTypes, members: [] };
+		return { ...common, announcements: null, members: [] };
 	}
 };
 

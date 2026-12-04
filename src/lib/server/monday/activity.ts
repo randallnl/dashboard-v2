@@ -15,7 +15,7 @@ const COLUMNS = {
 } as const;
 
 type Column = { id: string; text: string | null; value: string | null };
-type Item = { id: string; name: string; column_values: Column[] };
+type Item = { created_at?: string; id: string; name: string; column_values: Column[] };
 type Page = { cursor: string | null; items: Item[] };
 
 const INITIAL = `
@@ -23,7 +23,7 @@ const INITIAL = `
 		boards(ids: [$boardId]) {
 			items_page(limit: 500) {
 				cursor
-				items { id name column_values(ids: $columnIds) { id text value } }
+				items { id name created_at column_values(ids: $columnIds) { id text value } }
 			}
 		}
 	}
@@ -32,7 +32,7 @@ const NEXT = `
 	query ActivityBoardNext($cursor: String!, $columnIds: [String!]!) {
 		next_items_page(cursor: $cursor, limit: 500) {
 			cursor
-			items { id name column_values(ids: $columnIds) { id text value } }
+			items { id name created_at column_values(ids: $columnIds) { id text value } }
 		}
 	}
 `;
@@ -84,10 +84,10 @@ export function summarizeActivity(activities: Activity[]): Array<{ type: string;
 export class ActivityDirectory {
 	constructor(private readonly monday: MondayClient) {}
 
-	async list(limit = 2000): Promise<Activity[]> {
+	private async items(columnIds: string[]): Promise<Item[]> {
 		const initial = await this.monday.request<{ boards: Array<{ items_page: Page }> }>(INITIAL, {
 			boardId: ACTIVITY_BOARD_ID,
-			columnIds: Object.values(COLUMNS)
+			columnIds
 		});
 		const first = initial.boards[0]?.items_page;
 		if (!first) return [];
@@ -96,12 +96,49 @@ export class ActivityDirectory {
 		while (cursor) {
 			const page = await this.monday.request<{ next_items_page: Page }>(NEXT, {
 				cursor,
-				columnIds: Object.values(COLUMNS)
+				columnIds
 			});
 			items.push(...page.next_items_page.items);
 			cursor = page.next_items_page.cursor;
 		}
+		return items;
+	}
+
+	async announcements() {
+		const items = await this.items([
+			COLUMNS.types,
+			COLUMNS.type,
+			COLUMNS.feedback,
+			COLUMNS.submitDate
+		]);
 		return items
+			.flatMap((item) => {
+				const values = columns(item);
+				const label = text(values, COLUMNS.types) || text(values, COLUMNS.type);
+				const body = text(values, COLUMNS.feedback);
+				if (!body || !['Member Announcement', 'New Tool Announcement'].includes(label)) return [];
+				return [
+					{
+						id: item.id,
+						label,
+						body,
+						date:
+							text(values, COLUMNS.submitDate) ||
+							(item.created_at
+								? new Date(item.created_at).toLocaleDateString('en-CA', {
+										timeZone: 'America/New_York'
+									})
+								: '')
+					}
+				];
+			})
+			.sort((a, b) => b.date.localeCompare(a.date) || Number(b.id) - Number(a.id))
+			.slice(0, 5)
+			.map(({ label, body, date }) => ({ label, body, date }));
+	}
+
+	async list(limit = 2000): Promise<Activity[]> {
+		return (await this.items(Object.values(COLUMNS)))
 			.map(mapActivity)
 			.sort((left, right) => right.submitDate.localeCompare(left.submitDate))
 			.slice(0, limit);
