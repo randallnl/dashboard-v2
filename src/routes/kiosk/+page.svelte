@@ -51,6 +51,13 @@
 					}}>{label}</button
 				>
 			{/each}
+			<a
+				class="inventory-link"
+				href="https://queerlective.com/pages/colab-inventory"
+				target="_blank"
+				rel="noopener noreferrer"
+				aria-label="Browse inventory (opens in a new tab)">Browse inventory ↗</a
+			>
 		</section>
 	{:else if saved}
 		<section aria-live="polite">
@@ -156,6 +163,16 @@
 </main>
 
 <style>
+	.inventory-link {
+		padding: 1rem;
+		border: 1px solid #75937e;
+		border-radius: 0.6rem;
+		background: #edf3ec;
+		color: #194639;
+		text-align: center;
+		font-size: 1.1rem;
+		font-weight: 700;
+	}
 	main {
 		width: min(38rem, calc(100% - 2rem));
 		margin: clamp(1rem, 6vh, 4rem) auto;
