@@ -2,9 +2,9 @@ import { loadMemberContext } from '$lib/server/auth/member-context';
 import { error } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ locals, platform }) => {
+export const load: LayoutServerLoad = async ({ locals, platform, route }) => {
 	const session = locals.session;
-	if (!session) {
+	if (!session || route.id === '/kiosk') {
 		return {
 			session: null,
 			member: null,

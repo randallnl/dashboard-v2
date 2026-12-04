@@ -1,0 +1,99 @@
+import { fail } from '@sveltejs/kit';
+import { MondayClient, mondayToken } from '$lib/server/monday/client';
+import { MemberDirectory } from '$lib/server/monday/members';
+import { ACTIVITY_BOARD_ID } from '$lib/server/monday/activity';
+import type { Actions, PageServerLoad } from './$types';
+
+const memberships = ['General Membership(Retail + CoLab)', 'Key Holder', 'CoLab Only Membership'];
+const activities = [
+	'Hosting',
+	'Check In',
+	'Mopped/Sweeped',
+	'Organized(Specify below)',
+	'Cleaned Tables',
+	'Reset Entry Table',
+	'Took Out Trash',
+	'Other'
+];
+
+async function directory(client: MondayClient) {
+	const members = await new MemberDirectory(client).list();
+	return members
+		.filter((m) => memberships.includes(m.membershipType))
+		.map((m) => {
+			const parts = m.preferredName.trim().split(/\s+/);
+			const label = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
+			return { id: m.id, label };
+		})
+		.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export const load: PageServerLoad = async ({ platform, setHeaders }) => {
+	setHeaders({ 'cache-control': 'private, no-store' });
+	try {
+		const client = new MondayClient(await mondayToken(platform!.env.MONDAY_API_TOKEN));
+		return { activities, members: await directory(client) };
+	} catch {
+		return { activities, members: [] };
+	}
+};
+
+export const actions: Actions = {
+	default: async ({ request, platform }) => {
+		const data = await request.formData();
+		const field = (key: string) => String(data.get(key) ?? '').trim();
+		const mode = field('mode');
+		const guest = mode === 'guest';
+		const memberId = guest ? '' : field('memberId');
+		const email = guest ? field('email') : '';
+		const activity = mode === 'member' ? field('activity') : 'Other';
+		const notes = field('notes');
+		let name = guest ? field('name') : 'Not Listed';
+		if (
+			!['member', 'guest', 'feedback'].includes(mode) ||
+			!activities.includes(activity) ||
+			!name ||
+			name.length > 120 ||
+			notes.length > 4000 ||
+			(mode === 'feedback' && !notes) ||
+			(guest ? email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) : !memberId)
+		)
+			return fail(400, { message: 'Check the required fields and try again.' });
+
+		try {
+			const client = new MondayClient(await mondayToken(platform!.env.MONDAY_API_TOKEN));
+			const listed = !guest && memberId !== 'Not Listed';
+			if (listed) {
+				const member = (await directory(client)).find((m) => m.id === memberId);
+				if (!member) return fail(400, { message: 'Choose a listed member or “I am not listed”.' });
+				name = member.label;
+			}
+			const values = {
+				text_mm34jrzj: guest ? `${name} | Guest` : `${name} | Member ID: ${memberId}`,
+				single_select7pl9kuz: guest ? 'No' : 'Yes',
+				single_selectis1ajb9: activity,
+				long_text3mhw34i5: mode === 'feedback' ? '' : notes,
+				long_texta8lzlxn7: mode === 'feedback' ? notes : '',
+				color_mm1rha8b: { label: 'New' },
+				...(listed ? { text_mm4v28x7: memberId } : {}),
+				...(guest ? { email_mkrh6fvx: { email, text: email } } : {})
+			};
+			const result = await client.request<{ create_item: { id: string } }>(
+				`mutation ($board: ID!, $name: String!, $values: JSON!) {
+					create_item(board_id:$board,item_name:$name,column_values:$values) { id }
+				}`,
+				{
+					board: ACTIVITY_BOARD_ID,
+					name: `${guest ? 'Guest Pass' : activity} - ${name}`,
+					values: JSON.stringify(values)
+				}
+			);
+			if (result.create_item?.id) return { saved: true };
+		} catch {
+			// A timeout can occur after Monday has accepted the submission.
+		}
+		return fail(502, {
+			message: 'Could not confirm your submission. Please check with a CoLab admin.'
+		});
+	}
+};

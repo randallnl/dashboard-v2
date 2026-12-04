@@ -72,6 +72,7 @@
 				class:active={activeSubpage === 'documents'}
 				href={`${resolve('/')}?view=colab&tab=documents`}>Documents</a
 			>
+			<a href={resolve('/kiosk')} target="_blank" rel="noopener" data-sveltekit-preload-data="off">Kiosk ↗</a>
 		</nav>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</header>

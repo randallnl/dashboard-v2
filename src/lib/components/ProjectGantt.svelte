@@ -370,18 +370,18 @@
 		object-fit: contain;
 		border-radius: 0.18rem;
 	}
-	.project-gantt-project a,
-	.project-month a {
+	.project-gantt-project a {
 		display: flex;
 		align-items: center;
 		gap: 0.35rem;
 		overflow-wrap: anywhere;
 	}
 	.project-month .calendar-poster {
-		width: 1.25rem;
-		height: 1.65rem;
+		float: left;
+		margin-right: 0.35rem;
 	}
 	.project-month a {
+		display: flow-root;
 		margin-top: 0.25rem;
 		padding: 0.25rem 0.35rem;
 		border-radius: 0.3rem;
