@@ -26,7 +26,7 @@ describe('memberCapabilities', () => {
 		expect(capabilities.canVote).toBe(true);
 	});
 
-	it.each(['Admin', 'Key Holder', 'Keyholder', 'CoLab Member', 'Volunteer'])(
+	it.each(['Admin', 'Key Holder', 'Keyholder', 'CoLab Member'])(
 		'grants project management to %s',
 		(membershipType) => {
 			expect(memberCapabilities({ membershipType }).canManageProjects).toBe(true);
@@ -47,7 +47,8 @@ describe('memberCapabilities', () => {
 		}
 	);
 
-	it('does not grant project management to retail-only members', () => {
+	it('does not grant project management to volunteers or retail-only members', () => {
+		expect(memberCapabilities({ membershipType: 'Volunteer' }).canManageProjects).toBe(false);
 		expect(memberCapabilities({ membershipType: 'Retail Only Member' }).canManageProjects).toBe(
 			false
 		);

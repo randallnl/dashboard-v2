@@ -1,3 +1,4 @@
+import {isVolunteerMember} from '$lib/auth/capabilities';
 import { loadMemberContext, requireWritableMemberView } from '$lib/server/auth/member-context';
 import { ProjectEventRepository, VolunteerRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
@@ -28,6 +29,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		source as ProjectEventSource,
 		eventId
 	);
+	if(record?.source==='project' && isVolunteerMember(context.member) && !record.openToVolunteers) error(404,'Project not found.');
 	if (!record || record.adminOnly) {
 		error(404, 'This project or event is not available.');
 	}

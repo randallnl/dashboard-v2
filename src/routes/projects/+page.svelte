@@ -27,6 +27,7 @@
 		</a>
 		<MemberPortalNavigation
 			active="projects"
+			isViewingAs={data.isViewingAs}
 			capabilities={data.capabilities}
 			viewerCapabilities={data.viewerCapabilities}
 		/>
@@ -41,64 +42,94 @@
 	</header>
 
 	<main class="projects-main" id="main-content">
-		<div class="projects-page-rails">
-			<ProjectRail kind="ongoing" projects={data.ongoingProjects} />
+		{#if !data.manager}
+			<section aria-labelledby="opportunities-title">
+				<p class="eyebrow">Projects</p>
+				<h1 id="opportunities-title">Open to volunteers</h1>
+				{#each data.opportunities as project (project.id)}
+					<article id={'project-' + project.id} class="opportunity">
+						<h2>{project.title}</h2>
+						<p>
+							{[project.date_value, project.location, project.status].filter(Boolean).join(' · ')}
+						</p>
+						{#if project.description}<p>{project.description}</p>{/if}
+					</article>
+				{:else}<p>No projects are open to volunteers right now.</p>{/each}
+			</section>
+		{:else}<div class="projects-page-rails">
+				<ProjectRail kind="ongoing" projects={data.ongoingProjects} />
 
-			<div class="projects-primary-rail">
-				<section class="workspace-page-heading" aria-labelledby="projects-page-title">
-					<div>
-						<p class="eyebrow">Project workspace</p>
-						<h1 id="projects-page-title">Projects</h1>
+				<div class="projects-primary-rail">
+					<section class="workspace-page-heading" aria-labelledby="projects-page-title">
+						<div>
+							<p class="eyebrow">Project workspace</p>
+							<h1 id="projects-page-title">Projects</h1>
+						</div>
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+						<a
+							class="workspace-page-action"
+							href={projectCreationFormUrl}
+							target="_blank"
+							rel="noreferrer">Open project form ↗</a
+						>
+					</section>
+
+					<div class="projects-view-tabs" role="tablist" aria-label="Projects workspace views">
+						<button
+							id="projects-tab"
+							type="button"
+							role="tab"
+							aria-controls="projects-panel"
+							aria-selected={activeTab === 'projects'}
+							class:active={activeTab === 'projects'}
+							onclick={() => (activeTab = 'projects')}>Projects</button
+						>
+						<button
+							id="project-calendar-tab"
+							type="button"
+							role="tab"
+							aria-controls="project-calendar-panel"
+							aria-selected={activeTab === 'calendar'}
+							class:active={activeTab === 'calendar'}
+							onclick={() => (activeTab = 'calendar')}>Calendar</button
+						>
 					</div>
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-					<a
-						class="workspace-page-action"
-						href={projectCreationFormUrl}
-						target="_blank"
-						rel="noreferrer">Open project form ↗</a
-					>
-				</section>
 
-				<div class="projects-view-tabs" role="tablist" aria-label="Projects workspace views">
-					<button
-						id="projects-tab"
-						type="button"
-						role="tab"
-						aria-controls="projects-panel"
-						aria-selected={activeTab === 'projects'}
-						class:active={activeTab === 'projects'}
-						onclick={() => (activeTab = 'projects')}>Projects</button
+					<div
+						id="projects-panel"
+						role="tabpanel"
+						aria-labelledby="projects-tab"
+						hidden={activeTab !== 'projects'}
 					>
-					<button
-						id="project-calendar-tab"
-						type="button"
-						role="tab"
-						aria-controls="project-calendar-panel"
-						aria-selected={activeTab === 'calendar'}
-						class:active={activeTab === 'calendar'}
-						onclick={() => (activeTab = 'calendar')}>Calendar</button
+						<AdminProjectsPanel showStatusSummary />
+					</div>
+					<div
+						id="project-calendar-panel"
+						role="tabpanel"
+						aria-labelledby="project-calendar-tab"
+						hidden={activeTab !== 'calendar'}
 					>
+						<ProjectGantt projects={data.projects} />
+					</div>
 				</div>
 
-				<div
-					id="projects-panel"
-					role="tabpanel"
-					aria-labelledby="projects-tab"
-					hidden={activeTab !== 'projects'}
-				>
-					<AdminProjectsPanel showStatusSummary />
-				</div>
-				<div
-					id="project-calendar-panel"
-					role="tabpanel"
-					aria-labelledby="project-calendar-tab"
-					hidden={activeTab !== 'calendar'}
-				>
-					<ProjectGantt projects={data.projects} />
-				</div>
+				<ProjectRail kind="priority" projects={data.highPriorityProjects} />
 			</div>
-
-			<ProjectRail kind="priority" projects={data.highPriorityProjects} />
-		</div>
+		{/if}
 	</main>
 </div>
+
+<style>
+	.opportunity {
+		border-top: 1px solid #ccd7ce;
+		padding: 1rem 0;
+		scroll-margin-top: 6rem;
+	}
+	.opportunity h2 {
+		font-size: 1.2rem;
+		margin: 0;
+	}
+	.opportunity p {
+		white-space: pre-line;
+	}
+</style>

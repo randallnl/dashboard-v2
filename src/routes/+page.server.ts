@@ -1,3 +1,4 @@
+import {isVolunteerMember} from '$lib/auth/capabilities';
 import {
 	FinanceReconciliationRepository,
 	FinanceReportSnapshotRepository,
@@ -55,7 +56,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 	let adminOverview: AdminOverview | null = null;
 	let adminActivity: DashboardActivity[] = [];
 	if (layout.capabilities.canViewCalendar && db) {
-		const [records, hostKeys, volunteerKeys, participantKeys] = await Promise.all([
+		const [allRecords, hostKeys, volunteerKeys, participantKeys] = await Promise.all([
 			new ProjectEventRepository(db).list({
 				fromDate: today,
 				includeAdminOnly:
@@ -65,6 +66,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 			new VolunteerRepository(db).listKeysForMember(layout.member.id),
 			new VolunteerRepository(db).listParticipantKeysForMember(layout.member.id)
 		]);
+		const records = isVolunteerMember(layout.member) ? allRecords.filter(r=>r.source!=='project' || r.openToVolunteers) : allRecords;
 		upcomingProjects = upcomingAssignments(
 			records.filter(
 				(record) => !(layout.capabilities.isRetailOnly && record.source === 'community')

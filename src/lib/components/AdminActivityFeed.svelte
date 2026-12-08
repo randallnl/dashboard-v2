@@ -9,6 +9,7 @@
 			project_changed: 'Project change',
 			comment: 'Comment',
 			monday_update: 'Monday update',
+			task_update: 'Task update',
 			task_comment: 'Task comment'
 		}[activity.kind];
 	}

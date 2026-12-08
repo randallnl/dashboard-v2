@@ -1,3 +1,4 @@
+import {isVolunteerMember} from '$lib/auth/capabilities';
 import { monthBounds } from '$lib/calendar/month';
 import { loadMemberContext } from '$lib/server/auth/member-context';
 import {
@@ -102,6 +103,7 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 			pageUrl: ''
 		})),
 		...records
+			.filter(r=>r.source!=='project' || !isVolunteerMember(context.member) || r.openToVolunteers)
 			.filter((record) => !(context.capabilities.isRetailOnly && record.source === 'community'))
 			.flatMap((record) => {
 				const isMine =

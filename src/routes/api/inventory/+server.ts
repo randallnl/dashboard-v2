@@ -1,3 +1,4 @@
+import { issueSession, validSession, lifetime } from '$lib/server/inventory-session';
 import { hashToken } from '$lib/server/security/tokens';
 import { error, json } from '@sveltejs/kit';
 import {
@@ -101,13 +102,20 @@ export const POST: RequestHandler = async ({ locals, platform, request }) => {
 	let author = '';
 	if (kiosk) {
 		const code = env.INVENTORY_KIOSK_CODE;
-		if (
-			!code ||
-			code.length < 16 ||
-			locals.session?.viewedMemberId ||
-			(await hashToken(request.headers.get('x-inventory-code') ?? '')) !== (await hashToken(code))
-		)
-			error(403, 'Check the inventory staff code.');
+		if (!code || code.length < 16 || locals.session?.viewedMemberId)
+			error(403, 'Staff editing is unavailable.');
+		if (request.headers.has('x-inventory-code')) {
+			if ((await hashToken(request.headers.get('x-inventory-code')!)) !== (await hashToken(code)))
+				error(403, 'Check the inventory staff code.');
+			if ((await request.formData()).get('action') !== 'unlock')
+				error(403, 'Unlock editing first.');
+			return json(
+				{ token: await issueSession(code), lifetime },
+				{ headers: { 'cache-control': 'private, no-store' } }
+			);
+		}
+		if (!(await validSession(code, request.headers.get('x-inventory-session') ?? '')))
+			error(403, 'Unlock editing again.');
 	} else {
 		const context = await loadMemberContext({ session: locals.session, env });
 		requireAdmin(context);

@@ -51,8 +51,8 @@
 	<a class:nav-active={active === 'colab'} href={dashboardHref('colab')}>CoLab</a>
 	<a class:nav-active={active === 'history'} href={dashboardHref('history')}>History</a>
 	<a class:nav-active={active === 'profile'} href={dashboardHref('profile')}>Profile</a>
-	{#if viewerCapabilities.canManageProjects && !isViewingAs}
-		<a class:nav-active={projectsActive} href={resolve('/projects')}>Projects</a>
+	<a class:nav-active={projectsActive} href={resolve('/projects')}>Projects</a>
+		{#if viewerCapabilities.canManageProjects && !isViewingAs}
 		{#if viewerCapabilities.isAdmin}
 			<a class:nav-active={active === 'operations'} href={resolve('/operations')}>Operations</a>
 			<a class:nav-active={active === 'admin'} href={dashboardHref('admin')}>Admin</a>
@@ -91,8 +91,8 @@
 		</div>
 		<nav aria-label="More dashboard sections">
 			<a href={dashboardHref('profile')} onclick={closeMobileMenu}>Profile</a>
-			{#if viewerCapabilities.canManageProjects && !isViewingAs}
-				<a href={resolve('/projects')} onclick={closeMobileMenu}>Projects</a>
+			<a href={resolve('/projects')} onclick={closeMobileMenu}>Projects</a>
+				{#if viewerCapabilities.canManageProjects && !isViewingAs}
 				{#if viewerCapabilities.isAdmin}
 					<a href={resolve('/operations')} onclick={closeMobileMenu}>Operations</a>
 					<a href={dashboardHref('admin')} onclick={closeMobileMenu}>Admin</a>

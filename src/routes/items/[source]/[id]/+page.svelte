@@ -192,9 +192,10 @@
 		].filter((entry) => Boolean(entry.value));
 		return candidates.find(({ value }) => value >= today) ?? candidates.at(-1) ?? null;
 	});
+	let recentComments = $derived(data.recentComments);
 	const activity = $derived(
 		[
-			...data.recentComments.map((comment) => ({
+			...recentComments.map((comment) => ({
 				id: `comment-${comment.id}`,
 				label: `${comment.authorLabel} commented`,
 				detail: comment.body,
@@ -272,11 +273,7 @@
 			}
 			projectDriveFolder = result.folder;
 			projectDriveFiles = result.files;
-			window.dispatchEvent(
-				new CustomEvent('project-drive-files-added', {
-					detail: { source: 'project', eventId: data.record.id }
-				})
-			);
+			refreshProjectComments();
 			clearSelectedProjectFiles();
 			projectFileMessage = result.message || 'Files saved to the project Drive folder.';
 		} catch (cause) {
@@ -745,6 +742,12 @@
 		}
 	}
 
+	function refreshProjectComments() {
+		window.dispatchEvent(new CustomEvent('project-comments-changed', {
+			detail: { source: data.record.source, eventId: data.record.id }
+		}));
+	}
+
 	async function createTask() {
 		if (!newTaskTitle.trim()) return;
 		creatingTask = true;
@@ -768,6 +771,7 @@
 			newTaskTitle = '';
 			newTaskStatus = '';
 			newTaskDueDate = '';
+			refreshProjectComments();
 			taskMessage = result.message || 'Task created and confirmed by Monday.';
 		} catch (cause) {
 			taskMessage = cause instanceof Error ? cause.message : 'Could not create the task.';
@@ -801,6 +805,7 @@
 					: candidate
 			);
 			taskCommentBodies = { ...taskCommentBodies, [task.id]: '' };
+			refreshProjectComments();
 			taskMessage = result.message || 'Comment confirmed by Monday.';
 		} catch (cause) {
 			taskMessage = cause instanceof Error ? cause.message : 'Could not post the task comment.';
@@ -828,6 +833,7 @@
 			if (!response.ok || !result.task)
 				throw new Error(result.message || 'Could not complete task.');
 			tasks = tasks.map((candidate) => (candidate.id === task.id ? result.task! : candidate));
+			refreshProjectComments();
 			taskMessage = result.message || 'Task completed and confirmed by Monday.';
 		} catch (cause) {
 			taskMessage = cause instanceof Error ? cause.message : 'Could not complete task.';
@@ -939,6 +945,14 @@
 					</section>
 				{/if}
 				{#if data.canEdit && data.record.source === 'project'}
+					<section class="colab-events-rail-card">
+						<h3>Volunteer visibility</h3>
+						<p>{data.record.openToVolunteers ? 'Open to volunteers. All signed-in members can see the project summary.' : 'Closed to volunteers.'}</p>
+						<form method="POST" action="?/volunteerAccess">
+							<button class="text-button" name="open" value={data.record.openToVolunteers?'0':'1'}>{data.record.openToVolunteers?'Close to volunteers':'Open to volunteers'}</button>
+						</form>
+					</section>
+
 					<section class="project-drive-workspace" aria-labelledby="project-drive-workspace-title">
 						<div>
 							<p class="eyebrow">Google Drive workspace</p>
@@ -1881,6 +1895,7 @@
 
 			<section class="workspace-panel">
 				<ItemComments
+					onLoaded={(comments) => recentComments = comments.slice(-5).reverse()}
 					source={data.record.source}
 					eventId={data.record.id}
 					readOnly={data.readOnly}
@@ -1908,7 +1923,7 @@
 					</div>
 					<div>
 						<dt>Comments</dt>
-						<dd>{data.recentComments.length}</dd>
+						<dd>{recentComments.length}</dd>
 					</div>
 					<div>
 						<dt>Drive files</dt>

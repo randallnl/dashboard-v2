@@ -105,6 +105,7 @@ export type ProjectEventRecord<T extends Record<string, unknown> = Record<string
 	location: string;
 	owner: string;
 	adminOnly: boolean;
+	openToVolunteers?: boolean;
 	record: T;
 	syncedAt: string;
 };
@@ -151,6 +152,7 @@ export type DashboardActivityKind =
 	| 'project_changed'
 	| 'comment'
 	| 'monday_update'
+	| 'task_update'
 	| 'task_comment';
 
 export type DashboardActivity = {

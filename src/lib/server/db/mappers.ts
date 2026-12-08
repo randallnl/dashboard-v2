@@ -54,6 +54,7 @@ export function mapProjectEventRow(row: ProjectEventRecordRow): ProjectEventReco
 		location: row.location,
 		owner: row.owner,
 		adminOnly: row.admin_only === 1,
+	openToVolunteers: row.open_to_volunteers === 1,
 		record: parseRecord(row.record_json),
 		syncedAt: row.synced_at
 	};

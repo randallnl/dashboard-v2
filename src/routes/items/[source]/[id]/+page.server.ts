@@ -11,8 +11,10 @@ import {
 } from '$lib/server/db';
 import { attendeeEmails } from '$lib/server/monday/events';
 import type { ProjectEventSource } from '$lib/types/domain';
-import { error } from '@sveltejs/kit';
-import type { PageServerLoad } from './$types';
+import {isVolunteerMember} from '$lib/auth/capabilities';
+import {loadMemberContext,requireProjectManager} from '$lib/server/auth/member-context';
+import { error,redirect } from '@sveltejs/kit';
+import type { Actions, PageServerLoad } from './$types';
 
 const PROJECT_EMAIL_INBOX = 'projects@nhsolidarityecosystem.com';
 
@@ -62,6 +64,10 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		(source === 'project'
 			? layout.viewerCapabilities.canManageProjects
 			: layout.viewerCapabilities.isAdmin);
+	if(record && source==='project' && !layout.capabilities.canManageProjects){
+		if(record.openToVolunteers && (record.adminOnly || isVolunteerMember(layout.member))) redirect(303,'/projects#project-'+encodeURIComponent(record.id));
+		if(isVolunteerMember(layout.member))error(404,'Project not found');
+	}
 	if (
 		!record ||
 		(record.adminOnly &&
@@ -204,4 +210,18 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 				}
 			: null
 	};
+};
+
+export const actions: Actions = {
+	volunteerAccess: async ({locals,platform,params,request})=>{
+		const env=platform!.env;
+		const context=await loadMemberContext({session:locals.session,env});
+		requireProjectManager(context);
+		if(params.source!=='project')error(404);
+		const value=(await request.formData()).get('open');
+		if(value!=='1' && value!=='0')error(400,'Select a valid setting.');
+		const result=await env.DB.prepare("UPDATE project_event_records SET open_to_volunteers=? WHERE source='project' AND id=?").bind(Number(value),params.id).run();
+		if(!result.meta.changes)error(404,'Project not found');
+		return {volunteerSettingSaved:true};
+	}
 };

@@ -14,7 +14,7 @@
 		{#if data.guest}<a href={resolve('/kiosk')}>← Back to activity station</a>
 		{:else}<span
 				>{data.editable
-					? 'Staff code required to save changes'
+					? 'Staff editing · Unlock once per session'
 					: 'Browse only · Staff editing is off'}</span
 			>{/if}
 	</header>

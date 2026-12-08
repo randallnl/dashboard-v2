@@ -46,7 +46,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		...project,
 		record: { ...project.record, tasks: [...tasks, task] },
 		syncedAt: new Date().toISOString()
-	});
+	}, context.member.preferredName);
 	return json({
 		task,
 		mondayConfirmed: true,
@@ -98,6 +98,6 @@ export const PATCH: RequestHandler = async ({ request, locals, platform }) => {
 		...project,
 		record: { ...project.record, tasks: updatedTasks },
 		syncedAt: new Date().toISOString()
-	});
+	}, context.member.preferredName);
 	return json({ task, mondayConfirmed: true, message: 'Task completed and confirmed by Monday.' });
 };

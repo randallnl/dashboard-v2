@@ -41,7 +41,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		...project,
 		record: { ...project.record, tasks: updatedTasks },
 		syncedAt: new Date().toISOString()
-	});
+	}, context.member.preferredName);
 	return json({
 		comment,
 		mondayConfirmed: true,

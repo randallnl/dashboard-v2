@@ -4,6 +4,10 @@ function normalizedMembershipType(member: Pick<Member, 'membershipType'>): strin
 	return member.membershipType.trim().toLocaleLowerCase('en-US');
 }
 
+export function isVolunteerMember(member: Pick<Member, 'membershipType'>) {
+	return normalizedMembershipType(member).includes('volunteer');
+}
+
 export function memberCapabilities(member: Pick<Member, 'membershipType'>): MemberCapabilities {
 	const membershipType = normalizedMembershipType(member);
 	const isAdmin = membershipType === 'admin';
@@ -18,8 +22,7 @@ export function memberCapabilities(member: Pick<Member, 'membershipType'>): Memb
 		(!isRetailOnly &&
 			(membershipType.includes('key holder') ||
 				membershipType.includes('keyholder') ||
-				membershipType.includes('colab member') ||
-				membershipType.includes('volunteer')));
+				membershipType.includes('colab member')));
 
 	return {
 		isAdmin,

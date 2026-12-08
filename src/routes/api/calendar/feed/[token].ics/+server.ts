@@ -1,3 +1,4 @@
+import {isVolunteerMember} from '$lib/auth/capabilities';
 import {
 	CalendarSubscriptionRepository,
 	HostRepository,
@@ -48,7 +49,7 @@ export const GET: RequestHandler = async ({ params, platform }) => {
 	const emails = new Set(
 		[member.email, ...member.otherEmails].map((email) => email.toLocaleLowerCase('en-US'))
 	);
-	const assignedRecords = records.filter(
+	const assignedRecords = records.filter(r=>r.source!=='project' || !isVolunteerMember(member) || r.openToVolunteers).filter(
 		(record) =>
 			hostKeys.has(`${record.source}:${record.id}`) ||
 			participantKeys.has(`${record.source}:${record.id}`) ||

@@ -62,7 +62,7 @@ export class ProjectActivityRepository {
 
 					SELECT
 						'comment:' || comment.id AS id,
-						CASE WHEN comment.id LIKE 'monday:%' THEN 'monday_update' ELSE 'comment' END AS kind,
+						CASE WHEN comment.id LIKE 'monday:%' THEN 'monday_update' WHEN comment.id LIKE 'task-comment:%' THEN 'task_comment' WHEN comment.id LIKE 'task-update:%' THEN 'task_update' ELSE 'comment' END AS kind,
 						comment.source AS source,
 						comment.event_id AS event_id,
 						record.title AS title,
@@ -89,6 +89,7 @@ export class ProjectActivityRepository {
 					CROSS JOIN json_each(record.record_json, '$.tasks') task
 					CROSS JOIN json_each(task.value, '$.comments') task_comment
 					WHERE record.source = 'project'
+						AND NOT EXISTS (SELECT 1 FROM project_event_comments c WHERE c.id = 'task-comment:' || record.id || ':' || json_extract(task_comment.value, '$.id'))
 						AND trim(COALESCE(json_extract(task_comment.value, '$.body'), '')) <> ''
 						AND trim(COALESCE(json_extract(task_comment.value, '$.createdAt'), '')) <> ''
 				)

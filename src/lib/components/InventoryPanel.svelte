@@ -110,11 +110,50 @@
 		query = category = condition = stock = location = '';
 		limit = 30;
 	}
+	let token = $state('');
+	let expires = 0;
+	let unlocking = $state(false);
+	let generation = $state(0);
+	function lock() {
+		token = '';
+		editDetails = false;
+		generation++;
+	}
+	async function unlock(event: SubmitEvent) {
+		event.preventDefault();
+		if (unlocking) return;
+		const form = event.currentTarget as HTMLFormElement;
+		const code = String(new FormData(form).get('code'));
+		form.reset();
+		const attempt = generation;
+		const start = Date.now();
+		unlocking = true;
+		message = '';
+		try {
+			const response = await fetch(api, {
+				method: 'POST',
+				redirect: 'error',
+				headers: { 'x-inventory-code': code },
+				body: new URLSearchParams({ action: 'unlock' })
+			});
+			const result = (await response.json()) as { token?: string; lifetime: number };
+			if (attempt !== generation) return;
+			if (!response.ok || !result.token) throw new Error();
+			expires = start + result.lifetime;
+			token = result.token;
+		} catch {
+			message = 'Could not unlock editing. Check the staff code and connection.';
+		} finally {
+			unlocking = false;
+		}
+	}
 	onMount(() => {
 		void refresh();
 		if (!kiosk) return;
 		let last = Date.now();
+		window.addEventListener('pagehide', lock);
 		const touch = () => {
+			if (!saving && (Date.now() - last >= 180000 || (token && Date.now() >= expires))) lock();
 			last = Date.now();
 		};
 		const events = ['pointerdown', 'keydown', 'input', 'scroll'];
@@ -123,6 +162,10 @@
 			if (saving) {
 				touch();
 				return;
+			}
+			if (token && Date.now() >= expires) {
+				lock();
+				message = 'Staff session expired.';
 			}
 			if (Date.now() - last < 180000) return;
 			touch();
@@ -137,18 +180,20 @@
 			if (!loading) void refresh();
 		}, 5000);
 		return () => {
+			window.removeEventListener('pagehide', lock);
 			clearInterval(timer);
 			for (const event of events) window.removeEventListener(event, touch, true);
 		};
 	});
 
-	async function post(form: FormData, code = '') {
+	async function post(form: FormData) {
 		const response = await fetch(api, {
 			method: 'POST',
 			body: form,
 			redirect: 'error',
-			headers: kiosk ? { 'x-inventory-code': code } : undefined
+			headers: kiosk ? { 'x-inventory-session': token } : undefined
 		});
+		if (kiosk && response.status === 403) lock();
 		const result = (await response.json()) as {
 			saved?: boolean;
 			message?: string;
@@ -181,15 +226,10 @@
 				editing = '';
 			} else if (active) {
 				const item = active;
-				const input = (event.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>(
-					'input[type=password]'
-				);
-				const code = input?.value ?? '';
-				if (input) input.value = '';
 				const keys = ['name', 'location', 'description', 'quantity'] as const;
 				for (const key of keys) form.set('previous-' + key, String(item[key] ?? ''));
 				if (keys.some((key) => String(form.get(key)).trim() !== String(item[key] ?? ''))) {
-					await post(form, code);
+					await post(form);
 					detailsSaved = true;
 					item.name = String(form.get('name')).trim();
 					item.location = String(form.get('location')).trim();
@@ -201,7 +241,7 @@
 				if (form.get('condition') !== item.condition) {
 					form.set('action', 'condition');
 					form.set('previous', item.condition);
-					await post(form, code);
+					await post(form);
 					item.condition = String(form.get('condition'));
 				}
 				editDetails = false;
@@ -316,6 +356,32 @@
 		</aside>
 	{/if}
 	<section class="inventory" aria-labelledby="inventory-title">
+		{#if staffEdit && kiosk === 'station'}
+			{#if token}
+				<header>
+					<strong>Editing unlocked</strong><button disabled={saving} onclick={lock}>Lock now</button
+					>
+				</header>
+				<small>Locks after 3 idle minutes or 30 minutes total. Locking clears unsaved edits.</small>
+			{:else}
+				{#key generation}
+					<details>
+						<summary>Unlock staff editing</summary>
+						<form method="post" onsubmit={unlock} autocomplete="off">
+							<label
+								>Inventory staff code<input
+									name="code"
+									type="password"
+									required
+									autocomplete="off"
+								/></label
+							>
+							<button disabled={unlocking}>{unlocking ? 'Checking…' : 'Unlock editing'}</button>
+						</form>
+					</details>
+				{/key}
+			{/if}
+		{/if}
 		<header>
 			{#if active}
 				<nav id="inventory-title" tabindex="-1" aria-label="Breadcrumb">
@@ -331,7 +397,7 @@
 		{#if active}
 			<header>
 				<h2>{active.name}</h2>
-				{#if (admin || staffEdit) && !editDetails}<button
+				{#if (admin || (staffEdit && token)) && !editDetails}<button
 						disabled={loading}
 						onclick={() => {
 							message = '';
@@ -339,7 +405,7 @@
 						}}>Edit details</button
 					>{/if}
 			</header>
-			{#if (admin || staffEdit) && editDetails}
+			{#if (admin || (staffEdit && token)) && editDetails}
 				<form onsubmit={save}>
 					<input type="hidden" name="action" value="details" />
 					<input type="hidden" name="id" value={active.id} />
@@ -382,10 +448,7 @@
 							>
 						</div>
 						<div>
-							{#if kiosk}<label
-									>Inventory staff code<input type="password" required autocomplete="off" /></label
-								>
-								<p>Unsaved edits clear after 3 minutes of inactivity.</p>{/if}
+							{#if kiosk}<p>Unsaved edits clear after 3 minutes of inactivity.</p>{/if}
 							<button type="submit">Save changes</button>
 							<button
 								type="button"

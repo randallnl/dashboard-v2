@@ -1,3 +1,4 @@
+import { taskActivity } from './task-activity';
 import type { ProjectEventRecord, ProjectEventSource } from '$lib/types/domain';
 import { mapProjectEventRow } from './mappers';
 import type { Database, ProjectEventRecordRow } from './types';
@@ -45,7 +46,7 @@ function changeSummary(previous: ProjectEventRecord, next: ProjectEventRecord): 
 		['category', 'category'],
 		['strategicGoal', 'strategic goal'],
 		['attendees', 'attendees'],
-		['tasks', 'tasks']
+		...(next.source === 'community' ? [['tasks', 'tasks'] as const] : [])
 	] as const) {
 		if (recordValue(previous.record, field[0]) !== recordValue(next.record, field[0])) {
 			changes.push(field[1]);
@@ -65,9 +66,9 @@ function changeSummary(previous: ProjectEventRecord, next: ProjectEventRecord): 
 export class ProjectEventRepository {
 	constructor(private readonly db: Database) {}
 
-	async upsert(event: ProjectEventRecord): Promise<void> {
+	async upsert(event: ProjectEventRecord, actor = 'Monday sync'): Promise<void> {
 		const existing = await this.findById(event.source, event.id);
-		await this.db
+		const write = this.db
 			.prepare(
 				`INSERT INTO project_event_records (
 					id, source, title, date_value, end_date_value, status, location,
@@ -99,8 +100,19 @@ export class ProjectEventRepository {
 				event.adminOnly ? 1 : 0,
 				JSON.stringify(event.record),
 				event.syncedAt
-			)
-			.run();
+			);
+		const notes = existing ? taskActivity(existing, event, actor) : [];
+		if (notes.length) {
+			const insert = this.db.prepare(`INSERT OR IGNORE INTO project_event_comments
+				(id,source,event_id,member_id,author_label,body,mentions_json,created_at)
+				VALUES (?,'project',?,'system:task',?,?,'[]',?)`);
+			await this.db.batch([
+				write,
+				...notes.map((note) => insert.bind(note.id, event.id, note.author, note.body, note.date))
+			]);
+		} else {
+			await write.run();
+		}
 		const summary = existing ? changeSummary(existing, event) : '';
 		if (summary) {
 			await this.db

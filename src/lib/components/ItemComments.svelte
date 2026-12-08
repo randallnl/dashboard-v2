@@ -8,8 +8,9 @@
 		source,
 		eventId,
 		readOnly = false,
+		onLoaded,
 		anchorId = ''
-	}: { source: ProjectEventSource; eventId: string; readOnly?: boolean; anchorId?: string } =
+	}: { source: ProjectEventSource; eventId: string; readOnly?: boolean; anchorId?: string; onLoaded?: (comments: ProjectEventComment[]) => void } =
 		$props();
 
 	let comments = $state<ProjectEventComment[]>([]);
@@ -47,6 +48,7 @@
 			};
 			if (!responses[0].ok) throw new Error(commentResult.message || 'Could not load comments.');
 			comments = commentResult.comments ?? [];
+			onLoaded?.(comments);
 		} catch (cause) {
 			message = cause instanceof Error ? cause.message : 'Could not load comments.';
 		} finally {
@@ -77,6 +79,7 @@
 				throw new Error(result.message || 'Could not post comment.');
 			}
 			comments = [...comments, result.comment];
+			onLoaded?.(comments);
 			body = '';
 			selectedMentions = [];
 			suggestions = [];
@@ -133,7 +136,7 @@
 
 	onMount(() => {
 		void load();
-		const refreshForDriveUpload = (event: Event) => {
+		const refreshComments = (event: Event) => {
 			const detail = event instanceof CustomEvent ? event.detail : null;
 			if (
 				!detail ||
@@ -144,8 +147,8 @@
 				return;
 			void load();
 		};
-		window.addEventListener('project-drive-files-added', refreshForDriveUpload);
-		return () => window.removeEventListener('project-drive-files-added', refreshForDriveUpload);
+		window.addEventListener('project-comments-changed', refreshComments);
+		return () => window.removeEventListener('project-comments-changed', refreshComments);
 	});
 </script>
 
