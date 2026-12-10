@@ -100,28 +100,37 @@ export class FinanceReconciliationRepository {
 			fileId: string;
 			fileName: string;
 			uploadedBy: string;
-			quickbooksForwardedAt: string;
 			now: string;
 		}
 	): Promise<void> {
-		await this.db
-			.prepare(
-				`UPDATE finance_reconciliation_tasks
-				 SET statement_file_id = ?3, statement_file_name = ?4, statement_uploaded_at = ?5,
-					 statement_uploaded_by = ?6, quickbooks_forwarded_at = ?7,
-					 status = 'outstanding', completed_at = '', completed_by = ''
-				 WHERE month = ?1 AND account_key = ?2`
-			)
-			.bind(
-				month,
-				accountKey,
-				input.fileId,
-				input.fileName,
-				input.now,
-				input.uploadedBy,
-				input.quickbooksForwardedAt
-			)
-			.run();
+		await this.db.batch([
+			this.db
+				.prepare(
+					`INSERT INTO finance_reconciliation_activity
+				(month, account_label, summary, member_id, created_at)
+				SELECT month, ?3, CASE WHEN statement_file_id = '' THEN 'Uploaded statement: '
+					ELSE 'Replaced statement: ' END || ?4, ?5, ?6
+				FROM finance_reconciliation_tasks WHERE month=?1 AND account_key=?2 AND statement_file_id <> ?7`
+				)
+				.bind(
+					month,
+					accountKey,
+					LABELS.get(accountKey)!,
+					input.fileName,
+					input.uploadedBy,
+					input.now,
+					input.fileId
+				),
+			this.db
+				.prepare(
+					`UPDATE finance_reconciliation_tasks
+				SET statement_file_id = ?3, statement_file_name = ?4, statement_uploaded_at = ?5,
+					statement_uploaded_by = ?6, quickbooks_forwarded_at = '',
+					status = 'outstanding', completed_at = '', completed_by = ''
+				WHERE month = ?1 AND account_key = ?2 AND statement_file_id <> ?3`
+				)
+				.bind(month, accountKey, input.fileId, input.fileName, input.now, input.uploadedBy)
+		]);
 	}
 
 	async complete(
@@ -130,27 +139,54 @@ export class FinanceReconciliationRepository {
 		completedBy: string,
 		now: string
 	): Promise<boolean> {
-		const result = await this.db
-			.prepare(
-				`UPDATE finance_reconciliation_tasks
-				 SET status = 'complete', completed_at = ?3, completed_by = ?4
-				 WHERE month = ?1 AND account_key = ?2
-					AND statement_file_id <> '' AND quickbooks_forwarded_at <> ''`
-			)
-			.bind(month, accountKey, now, completedBy)
-			.run();
-		return result.meta.changes > 0;
+		return this.changeStatus(month, accountKey, completedBy, now, true);
 	}
 
-	async reopen(month: string, accountKey: FinanceAccountKey): Promise<boolean> {
-		const result = await this.db
-			.prepare(
-				`UPDATE finance_reconciliation_tasks
-				 SET status = 'outstanding', completed_at = '', completed_by = ''
-				 WHERE month = ?1 AND account_key = ?2`
-			)
-			.bind(month, accountKey)
-			.run();
-		return result.meta.changes > 0;
+	async reopen(month: string, accountKey: FinanceAccountKey, memberId: string, now: string) {
+		return this.changeStatus(month, accountKey, memberId, now, false);
+	}
+
+	private async changeStatus(
+		month: string,
+		accountKey: FinanceAccountKey,
+		memberId: string,
+		now: string,
+		complete: boolean
+	) {
+		const status = complete ? 'complete' : 'outstanding';
+		const condition = "month=?1 AND account_key=?2 AND status <> ?3 AND statement_file_id <> ''";
+		const [, update] = await this.db.batch([
+			this.db
+				.prepare(
+					`INSERT INTO finance_reconciliation_activity
+				(month, account_label, summary, member_id, created_at)
+				SELECT month, ?4, ?5, ?6, ?7 FROM finance_reconciliation_tasks WHERE ${condition}`
+				)
+				.bind(
+					month,
+					accountKey,
+					status,
+					LABELS.get(accountKey)!,
+					complete ? 'Marked reconciliation complete.' : 'Reopened reconciliation.',
+					memberId,
+					now
+				),
+			this.db
+				.prepare(
+					`UPDATE finance_reconciliation_tasks SET status=?3, completed_at=?4, completed_by=?5
+				WHERE ${condition}`
+				)
+				.bind(month, accountKey, status, complete ? now : '', complete ? memberId : '')
+		]);
+		if (update.meta.changes || !complete) return Boolean(update.meta.changes);
+		// A repeated completion is successful when the account is already reconciled.
+		return Boolean(
+			await this.db
+				.prepare(
+					"SELECT 1 FROM finance_reconciliation_tasks WHERE month=? AND account_key=? AND status='complete' AND statement_file_id <> ''"
+				)
+				.bind(month, accountKey)
+				.first()
+		);
 	}
 }

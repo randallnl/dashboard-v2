@@ -5,6 +5,7 @@
 
 	function label(activity: DashboardActivity): string {
 		return {
+			finance_reconciliation: 'Reconciliation',
 			project_created: 'New project',
 			project_changed: 'Project change',
 			comment: 'Comment',
@@ -36,7 +37,7 @@
 			<p class="eyebrow">Admin only</p>
 			<h2 id="admin-activity-feed-title">Recent activity</h2>
 		</div>
-		<p>New projects, meaningful project changes, and conversations across the workspace.</p>
+		<p>Project updates, comments, and finance reconciliation activity.</p>
 	</div>
 
 	{#if activities.length}
@@ -52,7 +53,7 @@
 					<span class="admin-activity-kind">{label(activity)}</span>
 					<div>
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-						<a href={`/items/${activity.source}/${activity.eventId}`}>{activity.title}</a>
+						<a href={activity.source === 'finance' ? `/operations?month=${encodeURIComponent(activity.eventId)}#reconciliation` : `/items/${activity.source}/${activity.eventId}`}>{activity.title}</a>
 						<p>{activity.summary}</p>
 						<small>
 							{activity.authorLabel ? `${activity.authorLabel} · ` : ''}{relativeTime(

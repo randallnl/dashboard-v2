@@ -1,3 +1,4 @@
+import { statementMimeType } from '$lib/finance-statement';
 import { FinanceReconciliationRepository, isFinanceAccountKey } from '$lib/server/db';
 import {
 	loadMemberContext,
@@ -9,8 +10,7 @@ import type { RequestHandler } from './$types';
 
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
 const MAX_STATEMENT_BYTES = 20 * 1024 * 1024;
-const ALLOWED_MIME_TYPES = new Set(['application/pdf']);
-const ALLOWED_EXTENSIONS = /\.pdf$/iu;
+
 
 type DriveUploadResult = {
 	file: { id: string; name: string; url: string };
@@ -25,8 +25,8 @@ function validMonth(value: FormDataEntryValue | null): string {
 function validStatement(file: FormDataEntryValue | null): File {
 	if (!(file instanceof File) || !file.size) error(400, 'Choose a statement file to upload.');
 	if (file.size > MAX_STATEMENT_BYTES) error(413, 'Statements must be 20 MB or smaller.');
-	if (!ALLOWED_MIME_TYPES.has(file.type) && !ALLOWED_EXTENSIONS.test(file.name)) {
-		error(400, 'Upload a PDF statement.');
+	if (!statementMimeType(file)) {
+		error(400, 'Upload a PDF or CSV statement.');
 	}
 	return file;
 }
@@ -61,54 +61,17 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	}
 
 	const now = new Date().toISOString();
-	let quickbooksForwardedAt = '';
-	let quickBooksMessage =
-		'QuickBooks receipt forwarding is not configured yet. This item will remain outstanding.';
-	const quickBooksRecipient = env!.QUICKBOOKS_RECEIPT_EMAIL?.trim();
-	if (quickBooksRecipient) {
-		try {
-			const sent = await env!.EMAIL.send({
-				to: quickBooksRecipient,
-				from: env!.LOGIN_FROM_EMAIL,
-				subject: `Statement: ${month} — ${drivePayload.file.name}`,
-				text: `Statement attached for QuickBooks processing. Stored in the CoLab Finance folder: ${drivePayload.file.url}`,
-				html: `<p>Statement attached for QuickBooks processing.</p><p>Stored in the <a href="${drivePayload.file.url}">CoLab Finance folder</a>.</p>`,
-				attachments: [
-					{
-						content: await file.arrayBuffer(),
-						filename: drivePayload.file.name,
-						type: file.type || 'application/octet-stream',
-						disposition: 'attachment'
-					}
-				]
-			});
-			if (sent.messageId) {
-				quickbooksForwardedAt = now;
-				quickBooksMessage = 'Forwarded to the QuickBooks receipt inbox.';
-			}
-		} catch (cause) {
-			quickBooksMessage = `Saved to Drive, but QuickBooks forwarding failed: ${
-				cause instanceof Error ? cause.message : 'unknown email error'
-			}`;
-		}
-	}
-
 	const repository = new FinanceReconciliationRepository(env!.DB);
 	await repository.ensureMonth(month);
 	await repository.recordStatement(month, accountKey, {
 		fileId: drivePayload.file.id,
 		fileName: drivePayload.file.name,
 		uploadedBy: context.viewer.id,
-		quickbooksForwardedAt,
 		now
 	});
 	return json({
 		month,
 		tasks: await repository.list(month),
-		quickBooksConfigured: Boolean(quickBooksRecipient),
-		quickBooksMessage,
-		message: quickbooksForwardedAt
-			? 'Statement saved to Drive and forwarded to QuickBooks.'
-			: 'Statement saved to the Finance folder. QuickBooks forwarding still needs attention.'
+		message: 'Statement saved to the Finance folder.'
 	});
 };

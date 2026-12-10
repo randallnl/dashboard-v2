@@ -1,3 +1,4 @@
+import { statementMimeType } from './lib/finance-statement';
 import { canDisplayProjectPhoto } from './lib/project-photo';
 import { OPERATIONS_DOCUMENT_ROOT } from './lib/drive-libraries';
 import { CommentRepository } from './lib/server/db/comment-repository';
@@ -7,8 +8,6 @@ const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 const SHORTCUT_MIME_TYPE = 'application/vnd.google-apps.shortcut';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const MAX_STATEMENT_BYTES = 20 * 1024 * 1024;
-const ALLOWED_STATEMENT_TYPES = new Set(['application/pdf']);
-const ALLOWED_STATEMENT_EXTENSIONS = /\.pdf$/iu;
 const MAX_PROJECT_FILES = 10;
 const MAX_PROJECT_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_PROJECT_SHORTCUTS = 25;
@@ -344,11 +343,9 @@ async function receiveFinanceStatement(request: Request, env: DriveSyncEnv): Pro
 	if (statement.size > MAX_STATEMENT_BYTES) {
 		return Response.json({ message: 'Statements must be 20 MB or smaller.' }, { status: 413 });
 	}
-	if (
-		!ALLOWED_STATEMENT_TYPES.has(statement.type) &&
-		!ALLOWED_STATEMENT_EXTENSIONS.test(statement.name)
-	) {
-		return Response.json({ message: 'Only PDF statements are accepted.' }, { status: 400 });
+	const mimeType = statementMimeType(statement);
+	if (!mimeType) {
+		return Response.json({ message: 'Upload a PDF or CSV statement.' }, { status: 400 });
 	}
 
 	try {
@@ -363,7 +360,7 @@ async function receiveFinanceStatement(request: Request, env: DriveSyncEnv): Pro
 			await accessToken(credentials),
 			env.FINANCE_STATEMENTS_FOLDER_ID,
 			filename,
-			safeMimeType(statement.type),
+			mimeType,
 			await statement.arrayBuffer()
 		);
 		return Response.json({ file: { ...file, name: filename } });

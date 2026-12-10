@@ -11,7 +11,6 @@
 		statementFileName: string;
 		statementUploadedAt: string;
 		statementUploadedBy: string;
-		quickbooksForwardedAt: string;
 		completedAt: string;
 		completedBy: string;
 	};
@@ -19,14 +18,12 @@
 	type FinanceResponse = {
 		month: string;
 		tasks: FinanceTask[];
-		quickBooksConfigured: boolean;
 		message?: string;
-		quickBooksMessage?: string;
 	};
 
 	const financeFolderUrl =
 		'https://drive.google.com/drive/folders/1msdCi_bCx9jPRjLxezB2rtbcQFCTfJ3g';
-	const statementAccept = '.pdf,application/pdf';
+	import { statementAccept } from '$lib/finance-statement';
 
 	function currentMonth(): string {
 		return new Date().toISOString().slice(0, 7);
@@ -63,12 +60,11 @@
 	let submitting = $state('');
 	let message = $state('');
 	let failed = $state(false);
-	let quickBooksConfigured = $state(false);
 
 	const outstandingCount = $derived(tasks.filter((task) => task.status === 'outstanding').length);
 
 	function messageFrom(result: FinanceResponse & { message?: string }): string {
-		return result.quickBooksMessage || result.message || '';
+		return result.message || '';
 	}
 
 	async function load() {
@@ -81,7 +77,6 @@
 			const result = (await response.json()) as FinanceResponse & { message?: string };
 			if (!response.ok) throw new Error(result.message || 'Could not load reconciliation tasks.');
 			tasks = result.tasks;
-			quickBooksConfigured = result.quickBooksConfigured;
 			failed = false;
 		} catch (cause) {
 			failed = true;
@@ -103,7 +98,6 @@
 			const result = (await response.json()) as FinanceResponse & { message?: string };
 			if (!response.ok) throw new Error(result.message || 'Could not upload the statement.');
 			tasks = result.tasks;
-			quickBooksConfigured = result.quickBooksConfigured;
 			message = messageFrom(result);
 			failed = false;
 		} catch (cause) {
@@ -128,7 +122,6 @@
 			if (!response.ok)
 				throw new Error(result.message || 'Could not update this reconciliation task.');
 			tasks = result.tasks;
-			quickBooksConfigured = result.quickBooksConfigured;
 			message =
 				action === 'complete'
 					? `${task.accountLabel} marked complete.`
@@ -144,18 +137,19 @@
 	}
 
 	onMount(() => {
+		const linkedMonth = new URLSearchParams(window.location.search).get('month');
+		if (linkedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(linkedMonth)) month=linkedMonth;
 		void load();
 	});
 </script>
 
-<section class="finance-reconciliation" aria-labelledby="finance-reconciliation-title">
+<section id="reconciliation" class="finance-reconciliation" aria-labelledby="finance-reconciliation-title">
 	<div class="finance-reconciliation-heading">
 		<div>
 			<p class="eyebrow">Monthly close</p>
 			<h2 id="finance-reconciliation-title">Reconcile the month</h2>
 			<p>
-				Save each source statement to the shared Finance folder, forward it to QuickBooks, then
-				close the item.
+				Upload a PDF or CSV statement to the shared Finance folder, then mark the account complete once reconciled.
 			</p>
 		</div>
 		<label class="finance-month-picker">
@@ -170,16 +164,6 @@
 		</div>
 		<a href={financeFolderUrl} target="_blank" rel="noreferrer">Open Finance folder ↗</a>
 	</div>
-
-	{#if !quickBooksConfigured}
-		<aside class="finance-setup-notice">
-			<strong>QuickBooks forwarding needs setup.</strong>
-			<span
-				>Statements can be stored in Drive now, but their reconciliation items will stay outstanding
-				until the QuickBooks receipt inbox is connected.</span
-			>
-		</aside>
-	{/if}
 
 	{#if message}
 		<p class="finance-message" class:error={failed} role={failed ? 'alert' : 'status'}>{message}</p>
@@ -224,27 +208,14 @@
 								{/if}
 							</div>
 						</div>
-						<div class:done={Boolean(task.quickbooksForwardedAt)}>
-							<span aria-hidden="true">{task.quickbooksForwardedAt ? '✓' : '2'}</span>
-							<div>
-								<strong>Forwarded to QuickBooks</strong>
-								<small>
-									{task.quickbooksForwardedAt
-										? `Forwarded ${timestampLabel(task.quickbooksForwardedAt)}`
-										: quickBooksConfigured
-											? 'Ready to send when a statement is uploaded.'
-											: 'Receipt forwarding is not configured.'}
-								</small>
-							</div>
-						</div>
 						<div class:done={task.status === 'complete'}>
-							<span aria-hidden="true">{task.status === 'complete' ? '✓' : '3'}</span>
+							<span aria-hidden="true">{task.status === 'complete' ? '✓' : '2'}</span>
 							<div>
 								<strong>Reconciliation complete</strong>
 								<small>
 									{task.status === 'complete'
 										? `Completed ${timestampLabel(task.completedAt)}`
-										: 'Mark complete after both records are in place.'}
+										: 'Mark complete after reconciling this account.'}
 								</small>
 							</div>
 						</div>
@@ -273,7 +244,7 @@
 							class="finance-complete-button"
 							disabled={Boolean(submitting) ||
 								(task.status === 'outstanding' &&
-									(!task.statementFileId || !task.quickbooksForwardedAt))}
+									!task.statementFileId)}
 							onclick={() => void updateCompletion(task)}
 						>
 							{task.status === 'complete'

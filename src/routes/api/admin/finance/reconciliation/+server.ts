@@ -14,10 +14,6 @@ function validMonth(value: string): string {
 	return value;
 }
 
-function quickBooksConfigured(env: Env): boolean {
-	return Boolean(env.QUICKBOOKS_RECEIPT_EMAIL?.trim());
-}
-
 export const GET: RequestHandler = async ({ url, locals, platform }) => {
 	const env = platform?.env;
 	const context = await loadMemberContext({ session: locals.session, env });
@@ -28,8 +24,7 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 	return json(
 		{
 			month,
-			tasks: await repository.list(month),
-			quickBooksConfigured: quickBooksConfigured(env!)
+			tasks: await repository.list(month)
 		},
 		{ headers: { 'cache-control': 'private, no-store' } }
 	);
@@ -58,18 +53,17 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		if (!completed) {
 			error(
 				409,
-				'Upload the statement to Drive and forward it to QuickBooks before marking this reconciliation complete.'
+				'Upload the statement to Drive before marking this reconciliation complete.'
 			);
 		}
 	} else if (action === 'reopen') {
-		await repository.reopen(month, accountKey);
+		await repository.reopen(month, accountKey, context.viewer.id, new Date().toISOString());
 	} else {
 		error(400, 'Unknown finance action.');
 	}
 
 	return json({
 		month,
-		tasks: await repository.list(month),
-		quickBooksConfigured: quickBooksConfigured(env!)
+		tasks: await repository.list(month)
 	});
 };

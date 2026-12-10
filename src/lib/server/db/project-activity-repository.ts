@@ -1,10 +1,10 @@
-import type { DashboardActivity, DashboardActivityKind, ProjectEventSource } from '$lib/types/domain';
+import type { DashboardActivity, DashboardActivityKind } from '$lib/types/domain';
 import type { Database } from './types';
 
 type ActivityRow = {
 	id: string;
 	kind: DashboardActivityKind;
-	source: ProjectEventSource;
+	source: DashboardActivity['source'];
 	event_id: string;
 	title: string;
 	summary: string;
@@ -44,6 +44,14 @@ export class ProjectActivityRepository {
 					FROM project_event_records record
 					WHERE record.source = 'project'
 						AND trim(COALESCE(json_extract(record.record_json, '$.creationLog'), '')) <> ''
+
+					UNION ALL
+
+					SELECT 'finance:' || activity.id, 'finance_reconciliation', 'finance',
+						activity.month, activity.account_label || ' · ' || activity.month,
+						activity.summary, COALESCE(NULLIF(member.preferred_name, ''), 'Admin'), activity.created_at
+					FROM finance_reconciliation_activity activity
+					LEFT JOIN member_directory member ON member.id = activity.member_id
 
 					UNION ALL
 

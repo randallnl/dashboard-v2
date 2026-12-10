@@ -148,6 +148,7 @@ export type ProjectEventComment = {
 };
 
 export type DashboardActivityKind =
+	| 'finance_reconciliation'
 	| 'project_created'
 	| 'project_changed'
 	| 'comment'
@@ -158,7 +159,7 @@ export type DashboardActivityKind =
 export type DashboardActivity = {
 	id: string;
 	kind: DashboardActivityKind;
-	source: ProjectEventSource;
+	source: ProjectEventSource | 'finance';
 	eventId: string;
 	title: string;
 	summary: string;
