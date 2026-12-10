@@ -16,6 +16,7 @@ export const GET: RequestHandler = async ({ params, locals, platform }) => {
 		headers: {
 			'content-type':
 				object.httpMetadata?.contentType || asset.contentType || 'application/octet-stream',
+			"content-security-policy": "sandbox; default-src 'none'",
 			'cache-control': 'private, max-age=3600',
 			'content-disposition': `inline; filename="${asset.filename.replace(/["\\]/gu, '_')}"`
 		}

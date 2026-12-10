@@ -275,7 +275,7 @@
 	}
 
 	function libraryAssetUrl(asset: SocialLibraryAsset): string {
-		return `/api/social/library/${asset.id}`;
+		return asset.projectImage && "url" in asset.projectImage ? asset.projectImage.url : `/api/social/library/${encodeURIComponent(asset.id)}`;
 	}
 
 	function isLibraryVideo(asset: SocialLibraryAsset): boolean {
@@ -375,10 +375,10 @@
 
 	function syncLibrarySelection(post: SocialPost) {
 		const postKeys = new Set(
-			post.assets.filter((asset) => asset.storage === 'r2').map((asset) => asset.objectKey)
+			post.assets.map(asset => asset.objectKey || asset.sourceUrl)
 		);
 		selectedLibraryAssetIds = libraryAssets
-			.filter((asset) => postKeys.has(asset.objectKey))
+			.filter((asset) => postKeys.has(asset.objectKey || libraryAssetUrl(asset)))
 			.map((asset) => asset.id);
 	}
 
@@ -1651,7 +1651,7 @@
 				<div class="social-library-browser">
 					<label class="social-library-search">
 						<span>Find an asset</span>
-						<input bind:value={librarySearch} placeholder="Search filenames, tags, or notes" />
+						<input bind:value={librarySearch} placeholder="Search filenames, projects, tags, or notes" />
 					</label>
 					{#if visibleLibraryAssets.length}
 						<div class="social-library-grid">
@@ -1661,7 +1661,7 @@
 										{#if isLibraryVideo(asset)}
 											<span aria-label="Video asset">▶</span>
 										{:else}
-											<img src={libraryAssetUrl(asset)} alt={asset.altText} />
+											<img loading="lazy" src={libraryAssetUrl(asset)} alt={asset.altText} />
 										{/if}
 									</div>
 									<div class="social-library-card-body">

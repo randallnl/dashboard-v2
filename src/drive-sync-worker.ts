@@ -850,7 +850,9 @@ async function health(env: DriveSyncEnv): Promise<Response> {
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		const imagePath = new URL(request.url).pathname.match(/^\/project-image\/(\d+)\/([\w-]+)$/u);
+		const pathname = new URL(request.url).pathname;
+		const socialImage = pathname.startsWith('/social-image/');
+		const imagePath = pathname.match(/^\/(?:project-image|social-image)\/(\d+)\/([\w-]+)$/u);
 		if (request.method === 'GET' && imagePath) {
 			const file = await env.DB.prepare(
 				"SELECT folder_id FROM project_drive_files WHERE source = 'project' AND project_id = ? AND id = ?"
@@ -862,10 +864,11 @@ export default {
 			const metadata = await fetch(base + '&fields=parents,trashed,mimeType', { headers });
 			if (!metadata.ok) return new Response(null, { status: 404 });
 			const info = await metadata.json() as { parents?: string[]; trashed: boolean; mimeType: string };
-			if (info.trashed || !info.parents?.includes(file.folder_id) || !canDisplayProjectPhoto(info.mimeType))
+			if (info.trashed || !info.parents?.includes(file.folder_id) || !(socialImage ? info.mimeType.startsWith("image/") : canDisplayProjectPhoto(info.mimeType)))
 				return new Response(null, { status: 404 });
 			const media = await fetch(base + '&alt=media', { headers });
-			return media.ok ? new Response(media.body, { headers: { 'content-type': info.mimeType } }) : new Response(null, { status: 502 });
+			if (!media.ok) return new Response(null, { status: 502 });
+			return socialImage ? media : new Response(media.body, { headers: { 'content-type': info.mimeType } });
 		}
 		if (request.method === 'POST' && new URL(request.url).pathname === '/receipt-attachments') {
 			return receiveReceiptAttachment(request, env);

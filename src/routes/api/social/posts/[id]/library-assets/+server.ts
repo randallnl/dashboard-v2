@@ -1,3 +1,4 @@
+import { postLibraryAsset } from '$lib/server/social/library-media';
 import { requireProjectManager, loadMemberContext } from '$lib/server/auth/member-context';
 import { SocialAssetLibraryRepository, SocialPostRepository } from '$lib/server/db';
 import { parseLibraryAssetIds } from '$lib/server/social/post-input';
@@ -19,21 +20,20 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 	if (libraryAssets.length !== assetIds.length) {
 		error(404, 'One or more selected library assets could not be found.');
 	}
-	const existingKeys = new Set(
-		post.assets.filter((asset) => asset.storage === 'r2').map((asset) => asset.objectKey)
-	);
+	const existingKeys = new Set(post.assets.map((asset) => asset.objectKey || asset.sourceUrl));
 	await postRepository.addAssets(
 		post.id,
-		libraryAssets
-			.filter((asset) => !existingKeys.has(asset.objectKey))
-			.map((asset) => ({
-				storage: 'r2' as const,
-				objectKey: asset.objectKey,
-				sourceUrl: '',
-				filename: asset.filename,
-				contentType: asset.contentType,
-				byteSize: asset.byteSize
-			})),
+		await Promise.all(
+			libraryAssets
+				.filter(
+					(asset) =>
+						!existingKeys.has(
+							asset.objectKey ||
+								(asset.projectImage && 'url' in asset.projectImage ? asset.projectImage.url : '')
+						)
+				)
+				.map((asset) => postLibraryAsset(env!, asset))
+		),
 		new Date().toISOString()
 	);
 	return json({

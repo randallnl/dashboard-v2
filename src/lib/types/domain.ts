@@ -285,6 +285,7 @@ export type SocialPostAsset = {
 };
 
 export type SocialLibraryAsset = {
+	projectImage?: { projectId: string; fileId: string } | { url: string };
 	id: string;
 	objectKey: string;
 	filename: string;

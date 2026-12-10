@@ -1,3 +1,4 @@
+import { postLibraryAsset } from '$lib/server/social/library-media';
 import { requireProjectManager, loadMemberContext } from '$lib/server/auth/member-context';
 import {
 	ProjectEventRepository,
@@ -53,6 +54,11 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	if (selectedLibraryAssetIds && libraryAssets.length !== selectedLibraryAssetIds.length) {
 		error(404, 'One or more selected library assets could not be found.');
 	}
+	const sourceUrls = new Set(sourceAssets.map((asset) => asset.sourceUrl));
+	const selectedAssets = libraryAssets.filter(
+		({ projectImage }) =>
+			!(projectImage && 'url' in projectImage && sourceUrls.has(projectImage.url))
+	);
 	const now = new Date().toISOString();
 	const repository = new SocialPostRepository(env!.DB);
 	const post = await repository.create(
@@ -68,14 +74,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			channels: input.channels,
 			assets: [
 				...sourceAssets.map((asset) => ({ ...asset, objectKey: '' })),
-				...libraryAssets.map((asset) => ({
-					storage: 'r2' as const,
-					objectKey: asset.objectKey,
-					sourceUrl: '',
-					filename: asset.filename,
-					contentType: asset.contentType,
-					byteSize: asset.byteSize
-				}))
+				...(await Promise.all(selectedAssets.map((asset) => postLibraryAsset(env!, asset))))
 			]
 		},
 		now
