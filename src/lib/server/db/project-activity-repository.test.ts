@@ -34,6 +34,10 @@ describe('ProjectActivityRepository.listRecent', () => {
 		]);
 		expect(prepare).toHaveBeenCalledWith(expect.stringContaining("json_each(record.record_json, '$.tasks')"));
 		expect(prepare).toHaveBeenCalledWith(expect.stringContaining("'task_comment' AS kind"));
+		const sql = String(prepare.mock.calls[0][0]);
+		const outerQuery = sql.slice(sql.indexOf('SELECT * FROM ('));
+		// Each UNION ALL adds one term to D1's five-term compound SELECT limit.
+		expect(outerQuery.match(/UNION ALL/g)?.length ?? 0).toBeLessThan(5);
 		expect(bind).toHaveBeenCalledWith(16);
 	});
 });

@@ -38,7 +38,22 @@ export class ProjectActivityRepository {
 	async listRecent(limit = 16): Promise<DashboardActivity[]> {
 		const result = await this.db
 			.prepare(
-				`SELECT * FROM (
+				// D1 permits five terms per compound SELECT. Materialize the operations feed
+				// separately so the outer query can still order and limit all sources together.
+				`WITH operations_activity(id,kind,source,event_id,title,summary,author_label,created_at) AS MATERIALIZED (
+					SELECT 'retail:' || r.id,'retail_action','retail','',r.title,r.summary,
+						COALESCE(member.preferred_name,''),r.created_at
+					FROM retail_activity r LEFT JOIN member_directory member ON member.id=r.member_id
+
+					UNION ALL
+
+					SELECT 'finance:' || activity.id, 'finance_reconciliation', 'finance',
+						activity.month, activity.account_label || ' · ' || activity.month,
+						activity.summary, COALESCE(NULLIF(member.preferred_name, ''), 'Admin'), activity.created_at
+					FROM finance_reconciliation_activity activity
+					LEFT JOIN member_directory member ON member.id = activity.member_id
+				)
+				SELECT * FROM (
 					SELECT
 						'project-created:' || record.id AS id,
 						'project_created' AS kind,
@@ -54,17 +69,7 @@ export class ProjectActivityRepository {
 
 					UNION ALL
 
-					SELECT 'retail:' || r.id,'retail_action','retail','',r.title,r.summary,
-						COALESCE(member.preferred_name,''),r.created_at
-					FROM retail_activity r LEFT JOIN member_directory member ON member.id=r.member_id
-
-					UNION ALL
-
-					SELECT 'finance:' || activity.id, 'finance_reconciliation', 'finance',
-						activity.month, activity.account_label || ' · ' || activity.month,
-						activity.summary, COALESCE(NULLIF(member.preferred_name, ''), 'Admin'), activity.created_at
-					FROM finance_reconciliation_activity activity
-					LEFT JOIN member_directory member ON member.id = activity.member_id
+					SELECT * FROM operations_activity
 
 					UNION ALL
 
