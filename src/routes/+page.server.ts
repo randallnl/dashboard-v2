@@ -54,6 +54,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 	let upcomingProjects: UpcomingProjectAssignment[] = [];
 	let upcomingCoLabEvents: ProjectEventRecord[] = [];
 	let adminOverview: AdminOverview | null = null;
+	const coLabActivity = db && url.searchParams.get('view')==='colab' && url.searchParams.get('tab')==='activity' ? await new ProjectActivityRepository(db).listCoLabRecent() : [];
 	let adminActivity: DashboardActivity[] = [];
 	if (layout.capabilities.canViewCalendar && db) {
 		const [allRecords, hostKeys, volunteerKeys, participantKeys] = await Promise.all([
@@ -132,6 +133,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		upcomingProjects,
 		upcomingCoLabEvents,
 		adminOverview,
+		coLabActivity,
 		adminActivity
 	};
 };

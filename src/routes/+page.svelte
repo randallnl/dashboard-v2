@@ -28,6 +28,7 @@
 		upcomingProjects={data.upcomingProjects}
 		upcomingCoLabEvents={data.upcomingCoLabEvents}
 		adminOverview={data.adminOverview}
+		coLabActivity={data.coLabActivity}
 		adminActivity={data.adminActivity}
 	/>
 {:else}

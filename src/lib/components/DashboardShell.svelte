@@ -33,6 +33,7 @@
 		upcomingProjects,
 		upcomingCoLabEvents,
 		adminOverview,
+		coLabActivity,
 		adminActivity
 	}: {
 		viewer: Member;
@@ -54,6 +55,7 @@
 			outstandingReconciliations: number;
 			financeSnapshotUpdatedAt: string;
 		} | null;
+		coLabActivity: import('$lib/types/domain').CoLabRetailActivity[];
 		adminActivity: DashboardActivity[];
 	} = $props();
 
@@ -304,6 +306,7 @@
 
 		{#if activeSection === 'colab'}
 			<CoLabHub
+				{coLabActivity}
 				{capabilities}
 				{viewerCapabilities}
 				{isViewingAs}

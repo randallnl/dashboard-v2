@@ -269,10 +269,12 @@ export class RetailRepository {
 		return result.meta.changes > 0;
 	}
 	async removeProduct(orderId: string, position: number): Promise<boolean> {
-		const result = await this.db
-			.prepare('DELETE FROM retail_order_products WHERE order_id = ?1 AND position = ?2')
-			.bind(orderId, position)
-			.run();
+		const [,result] = await this.db.batch([
+			this.db.prepare(`INSERT INTO retail_activity(title,vendor,summary)
+				SELECT o.title,o.brand,'Removed product: ' || p.name FROM retail_order_products p
+				JOIN retail_orders o ON o.id=p.order_id WHERE p.order_id=? AND p.position=?`).bind(orderId,position),
+			this.db.prepare('DELETE FROM retail_order_products WHERE order_id = ?1 AND position = ?2').bind(orderId,position)
+		]);
 		return result.meta.changes > 0;
 	}
 	async knownShopifyProductIds(): Promise<Set<string>> {

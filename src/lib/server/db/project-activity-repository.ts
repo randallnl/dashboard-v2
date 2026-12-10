@@ -28,6 +28,13 @@ function mapActivity(row: ActivityRow): DashboardActivity {
 export class ProjectActivityRepository {
 	constructor(private readonly db: Database) {}
 
+	async listCoLabRecent() {
+		const result = await this.db.prepare(
+			`SELECT id,vendor,summary,created_at FROM retail_activity ORDER BY created_at DESC,id DESC LIMIT 20`
+		).all<{id:number;vendor:string;summary:string;created_at:string}>();
+		return result.results;
+	}
+
 	async listRecent(limit = 16): Promise<DashboardActivity[]> {
 		const result = await this.db
 			.prepare(
@@ -44,6 +51,12 @@ export class ProjectActivityRepository {
 					FROM project_event_records record
 					WHERE record.source = 'project'
 						AND trim(COALESCE(json_extract(record.record_json, '$.creationLog'), '')) <> ''
+
+					UNION ALL
+
+					SELECT 'retail:' || r.id,'retail_action','retail','',r.title,r.summary,
+						COALESCE(member.preferred_name,''),r.created_at
+					FROM retail_activity r LEFT JOIN member_directory member ON member.id=r.member_id
 
 					UNION ALL
 

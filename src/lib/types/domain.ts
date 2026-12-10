@@ -148,6 +148,7 @@ export type ProjectEventComment = {
 };
 
 export type DashboardActivityKind =
+	| 'retail_action'
 	| 'finance_reconciliation'
 	| 'project_created'
 	| 'project_changed'
@@ -156,10 +157,12 @@ export type DashboardActivityKind =
 	| 'task_update'
 	| 'task_comment';
 
+export type CoLabRetailActivity = { id:number; vendor:string; summary:string; created_at:string };
+
 export type DashboardActivity = {
 	id: string;
 	kind: DashboardActivityKind;
-	source: ProjectEventSource | 'finance';
+	source: ProjectEventSource | 'finance' | 'retail';
 	eventId: string;
 	title: string;
 	summary: string;

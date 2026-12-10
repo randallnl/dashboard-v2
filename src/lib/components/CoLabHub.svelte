@@ -12,7 +12,7 @@
 	import WorkTradePanel from '$lib/components/WorkTradePanel.svelte';
 	import type { MemberCapabilities, ProjectEventRecord, Shift } from '$lib/types/domain';
 
-	type CoLabSubpage = 'schedule' | 'resources' | 'documents' | 'retail' | 'inventory';
+	type CoLabSubpage = 'schedule' | 'resources' | 'documents' | 'retail' | 'inventory' | 'activity';
 
 	let {
 		capabilities,
@@ -22,6 +22,7 @@
 		websiteUrl,
 		creativeGroundUrl,
 		initialAvailableShifts,
+		coLabActivity,
 		upcomingCoLabEvents
 	}: {
 		capabilities: MemberCapabilities;
@@ -31,11 +32,13 @@
 		websiteUrl: string;
 		creativeGroundUrl: string;
 		initialAvailableShifts: Shift[];
+		coLabActivity: import('$lib/types/domain').CoLabRetailActivity[];
 		upcomingCoLabEvents: ProjectEventRecord[];
 	} = $props();
 
 	const activeSubpage = $derived.by<CoLabSubpage>(() => {
 		const requestedTab = page.url.searchParams.get('tab');
+		if (requestedTab === 'activity') return 'activity';
 		if (requestedTab === 'inventory') return 'inventory';
 		if (requestedTab === 'retail') return 'retail';
 		if (requestedTab === 'resources') return 'resources';
@@ -75,6 +78,7 @@
 				class:active={activeSubpage === 'documents'}
 				href={`${resolve('/')}?view=colab&tab=documents`}>Documents</a
 			>
+			<a class:active={activeSubpage === 'activity'} href={`${resolve('/')}?view=colab&tab=activity`}>Recent activity</a>
 			<a href={resolve('/kiosk')} target="_blank" rel="noopener" data-sveltekit-preload-data="off">Kiosk ↗</a>
 		</nav>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -108,6 +112,18 @@
 				{/if}
 			</div>
 		</div>
+	{:else if activeSubpage === 'activity'}
+		<section class="admin-activity-feed" aria-labelledby="colab-activity-title">
+			<h2 id="colab-activity-title">CoLab recent activity</h2>
+			{#if coLabActivity.length}<ol>
+				{#each coLabActivity as entry (entry.id)}
+					<li><span class="admin-activity-kind">Retail</span><div>
+						{#if entry.vendor}<strong>{entry.vendor}</strong>{/if}
+						<p>{entry.summary}</p><time datetime={entry.created_at}>{new Date(entry.created_at).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/New_York'})}</time>
+					</div></li>
+				{/each}
+			</ol>{:else}<p>No retail activity yet.</p>{/if}
+		</section>
 	{:else if activeSubpage === 'inventory'}
 		{#key viewerCapabilities.isAdmin && !isViewingAs}
 			<InventoryPanel admin={viewerCapabilities.isAdmin && !isViewingAs} />
