@@ -60,7 +60,7 @@ it.each(['member', 'guest', 'feedback'])(
 			})
 		).toEqual({ saved: true });
 		if (mode === 'feedback') expect(recordCheckin).not.toHaveBeenCalled();
-		else expect(recordCheckin).toHaveBeenCalledWith('3', mode === 'guest' ? 'A guest checked in.' : 'Member check-in · Hosting');
+		else expect(recordCheckin).toHaveBeenCalledWith('3', mode === 'guest' ? 'A guest checked in.' : 'Member check-in · Hosting', mode === 'guest' ? 'Guest' : 'Sam E.');
 		const variables = write.mock.calls[0][1];
 		expect(variables.board).toBe('18408298018');
 		expect(JSON.parse(String(variables.values))).toMatchObject({

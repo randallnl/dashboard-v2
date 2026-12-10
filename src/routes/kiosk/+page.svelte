@@ -118,6 +118,7 @@
 			>
 				<h2>{choices[mode]}</h2>
 				<fieldset disabled={busy}>
+					{#if mode === 'member' || mode === 'guest'}<small>Recent activity shows your first name and last initial.</small>{/if}
 					<input type="hidden" name="mode" value={mode} />
 					{#if mode === 'guest'}
 						<label>Name<input name="name" maxlength="120" required /></label>
@@ -208,7 +209,7 @@
 				{#each entries as entry (entry.id)}
 					<article>
 						<strong>{entry.kind}{entry.vendor ? ' · ' + entry.vendor : ''}</strong>
-						<p>{entry.summary}</p>
+						<p>{entry.summary}</p><small>By {entry.actor}</small>
 						<time datetime={entry.created_at}>{new Date(entry.created_at).toLocaleString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})}</time>
 					</article>
 				{:else}<p>No CoLab activity yet.</p>{/each}

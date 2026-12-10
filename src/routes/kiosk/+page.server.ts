@@ -1,3 +1,4 @@
+import { abbreviatedName } from '$lib/activity-name';
 import { requestCategories, type InventoryChoice } from '$lib/inventory';
 import { fail } from '@sveltejs/kit';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
@@ -37,11 +38,7 @@ async function directory(client: MondayClient) {
 	const members = await new MemberDirectory(client).list();
 	return members
 		.filter((m) => memberships.includes(m.membershipType))
-		.map((m) => {
-			const parts = m.preferredName.trim().split(/\s+/);
-			const label = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
-			return { id: m.id, label };
-		})
+		.map((m) => ({ id: m.id, label: abbreviatedName(m.preferredName) }))
 		.sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -154,10 +151,11 @@ export const actions: Actions = {
 					const summary = guest ? 'A guest checked in.' : selected.length
 						? 'Member check-in · ' + labels.join(', ')
 						: 'A member checked in.';
+					const actor = guest ? abbreviatedName(name) : listed ? name : 'Unlisted member';
 					try {
 						await platform!.env.DB.prepare(
-							'INSERT INTO colab_checkins (monday_item_id, summary) VALUES (?, ?) ON CONFLICT(monday_item_id) DO NOTHING'
-						).bind(result.create_item.id, summary).run();
+							'INSERT INTO colab_checkins (monday_item_id, summary, actor_label) VALUES (?, ?, ?) ON CONFLICT(monday_item_id) DO NOTHING'
+						).bind(result.create_item.id, summary, actor).run();
 					} catch {
 						console.error('Could not add confirmed kiosk check-in to recent activity.');
 						return { saved: true, notice: 'Check-in recorded. The recent activity feed could not be updated.' };

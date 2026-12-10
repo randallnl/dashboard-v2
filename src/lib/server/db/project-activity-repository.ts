@@ -1,3 +1,4 @@
+import { abbreviatedName } from '$lib/activity-name';
 import type { CoLabActivity, DashboardActivity, DashboardActivityKind } from '$lib/types/domain';
 import type { Database } from './types';
 
@@ -30,12 +31,16 @@ export class ProjectActivityRepository {
 
 	async listCoLabRecent(limit = 20): Promise<CoLabActivity[]> {
 		const result = await this.db.prepare(
-			`SELECT 'retail:' || id AS id, 'Retail' AS kind, vendor, summary, created_at FROM retail_activity
+			`SELECT 'retail:' || id AS id, 'Retail' AS kind, vendor, summary, created_at, actor_label AS actor FROM retail_activity
 			 UNION ALL
-			 SELECT 'checkin:' || id, 'Check-in', '', summary, created_at FROM colab_checkins
+			 SELECT 'checkin:' || id, 'Check-in', '', summary, created_at, actor_label FROM colab_checkins
 			 ORDER BY created_at DESC, id DESC LIMIT ?`
 		).bind(limit).all<CoLabActivity>();
-		return result.results;
+		return result.results.map(entry => ({
+			...entry,
+			actor: entry.actor === 'Faire email intake' || entry.actor === 'Unlisted member'
+				? entry.actor : abbreviatedName(entry.actor) || 'Not recorded'
+		}));
 	}
 
 	async listRecent(limit = 16): Promise<DashboardActivity[]> {
@@ -44,13 +49,13 @@ export class ProjectActivityRepository {
 				// D1 permits five terms per compound SELECT. Materialize the operations feed
 				// separately so the outer query can still order and limit all sources together.
 				`WITH operations_activity(id,kind,source,event_id,title,summary,author_label,created_at) AS MATERIALIZED (
-					SELECT 'checkin:' || id, 'colab_checkin', 'colab', '', 'CoLab check-in', summary, '', created_at
+					SELECT 'checkin:' || id, 'colab_checkin', 'colab', '', 'CoLab check-in', summary, actor_label, created_at
 					FROM colab_checkins
 
 					UNION ALL
 
 					SELECT 'retail:' || r.id,'retail_action','retail','',r.title,r.summary,
-						COALESCE(member.preferred_name,''),r.created_at
+						COALESCE(NULLIF(r.actor_label,''),member.preferred_name,''),r.created_at
 					FROM retail_activity r LEFT JOIN member_directory member ON member.id=r.member_id
 
 					UNION ALL

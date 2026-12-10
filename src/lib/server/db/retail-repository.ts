@@ -56,7 +56,28 @@ function instructionFromRow(row: RetailWorkInstructionRow): RetailWorkInstructio
 }
 
 export class RetailRepository {
-	constructor(private readonly db: Database) {}
+	constructor(
+		private readonly db: Database,
+		private readonly actorLabel = ''
+	) {}
+
+	private async write(statement: D1PreparedStatement) {
+		if (!this.actorLabel) return statement.run();
+		const [result] = await this.writeBatch([statement]);
+		return result;
+	}
+
+	private async writeBatch(statements: D1PreparedStatement[]) {
+		if (!this.actorLabel) return this.db.batch(statements);
+		const results = await this.db.batch([
+			this.db
+				.prepare('INSERT INTO retail_activity_actor(id,label) VALUES (1,?)')
+				.bind(this.actorLabel),
+			...statements,
+			this.db.prepare('DELETE FROM retail_activity_actor WHERE id=1')
+		]);
+		return results.slice(1, -1);
+	}
 	async listInstructions(): Promise<RetailWorkInstruction[]> {
 		const result = await this.db
 			.prepare(
@@ -76,41 +97,44 @@ export class RetailRepository {
 	}): Promise<void> {
 		if (!input.url) {
 			if (!input.id) return;
-			await this.db
-				.prepare('DELETE FROM retail_work_instructions WHERE id = ?1 AND step_id = ?2')
-				.bind(input.id, input.stepId)
-				.run();
+			await this.write(
+				this.db
+					.prepare('DELETE FROM retail_work_instructions WHERE id = ?1 AND step_id = ?2')
+					.bind(input.id, input.stepId)
+			);
 			return;
 		}
 		if (input.id) {
-			await this.db
-				.prepare(
-					`UPDATE retail_work_instructions
+			await this.write(
+				this.db
+					.prepare(
+						`UPDATE retail_work_instructions
 					 SET url = ?1, label = ?2, updated_by = ?3, updated_at = ?4
 					 WHERE id = ?5 AND step_id = ?6`
-				)
-				.bind(
-					input.url,
-					input.label,
-					input.updatedBy,
-					new Date().toISOString(),
-					input.id,
-					input.stepId
-				)
-				.run();
+					)
+					.bind(
+						input.url,
+						input.label,
+						input.updatedBy,
+						new Date().toISOString(),
+						input.id,
+						input.stepId
+					)
+			);
 			return;
 		}
-		await this.db
-			.prepare(
-				`INSERT INTO retail_work_instructions (step_id, url, label, updated_by, updated_at)
+		await this.write(
+			this.db
+				.prepare(
+					`INSERT INTO retail_work_instructions (step_id, url, label, updated_by, updated_at)
 				 VALUES (?1, ?2, ?3, ?4, ?5)
 				 ON CONFLICT(step_id, url) DO UPDATE SET
 					label = excluded.label,
 					updated_by = excluded.updated_by,
 					updated_at = excluded.updated_at`
-			)
-			.bind(input.stepId, input.url, input.label, input.updatedBy, new Date().toISOString())
-			.run();
+				)
+				.bind(input.stepId, input.url, input.label, input.updatedBy, new Date().toISOString())
+		);
 	}
 	async list(): Promise<RetailOrder[]> {
 		const [orders, steps, products] = await Promise.all([
@@ -249,7 +273,7 @@ export class RetailRepository {
 				)
 			);
 		}
-		await this.db.batch(statements);
+		await this.writeBatch(statements);
 	}
 	async update(input: {
 		id: string;
@@ -258,22 +282,36 @@ export class RetailRepository {
 		notes: string;
 	}): Promise<boolean> {
 		const now = new Date().toISOString();
-		const result = await this.db
-			.prepare(
-				`UPDATE retail_orders
+		const result = await this.write(
+			this.db
+				.prepare(
+					`UPDATE retail_orders
 				 SET title = ?1, brand = ?2, vendor_key = ?3, notes = ?4, updated_at = ?5
 				 WHERE id = ?6`
-			)
-			.bind(input.title, input.brand, normalizedVendorKey(input.brand), input.notes, now, input.id)
-			.run();
+				)
+				.bind(
+					input.title,
+					input.brand,
+					normalizedVendorKey(input.brand),
+					input.notes,
+					now,
+					input.id
+				)
+		);
 		return result.meta.changes > 0;
 	}
 	async removeProduct(orderId: string, position: number): Promise<boolean> {
-		const [,result] = await this.db.batch([
-			this.db.prepare(`INSERT INTO retail_activity(title,vendor,summary)
+		const [, result] = await this.writeBatch([
+			this.db
+				.prepare(
+					`INSERT INTO retail_activity(title,vendor,summary)
 				SELECT o.title,o.brand,'Removed product: ' || p.name FROM retail_order_products p
-				JOIN retail_orders o ON o.id=p.order_id WHERE p.order_id=? AND p.position=?`).bind(orderId,position),
-			this.db.prepare('DELETE FROM retail_order_products WHERE order_id = ?1 AND position = ?2').bind(orderId,position)
+				JOIN retail_orders o ON o.id=p.order_id WHERE p.order_id=? AND p.position=?`
+				)
+				.bind(orderId, position),
+			this.db
+				.prepare('DELETE FROM retail_order_products WHERE order_id = ?1 AND position = ?2')
+				.bind(orderId, position)
 		]);
 		return result.meta.changes > 0;
 	}
@@ -291,22 +329,23 @@ export class RetailRepository {
 		for (const product of products) {
 			const linkedFaireProduct = await this.findUnlinkedFaireProduct(product);
 			if (linkedFaireProduct) {
-				const result = await this.db
-					.prepare(
-						`UPDATE retail_order_products
+				const result = await this.write(
+					this.db
+						.prepare(
+							`UPDATE retail_order_products
 						 SET external_product_id = ?1,
 							thumbnail_url = CASE WHEN ?2 <> '' THEN ?2 ELSE thumbnail_url END,
 							product_created_at = ?3
 						 WHERE order_id = ?4 AND position = ?5 AND external_product_id = ''`
-					)
-					.bind(
-						product.externalProductId,
-						product.thumbnailUrl,
-						product.createdAt,
-						linkedFaireProduct.order_id,
-						linkedFaireProduct.position
-					)
-					.run();
+						)
+						.bind(
+							product.externalProductId,
+							product.thumbnailUrl,
+							product.createdAt,
+							linkedFaireProduct.order_id,
+							linkedFaireProduct.position
+						)
+				);
 				if (result.meta.changes > 0) {
 					matchedFaire += 1;
 					continue;
@@ -320,22 +359,23 @@ export class RetailRepository {
 				.bind(batch.id)
 				.first<{ last_position: number }>();
 			const position = Number(positionRow?.last_position ?? -1) + 1;
-			const result = await this.db
-				.prepare(
-					`INSERT OR IGNORE INTO retail_order_products
+			const result = await this.write(
+				this.db
+					.prepare(
+						`INSERT OR IGNORE INTO retail_order_products
 					(order_id, position, name, quantity, unit_price, thumbnail_url, external_product_id, source, product_created_at)
 					VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, 'shopify', ?7)`
-				)
-				.bind(
-					batch.id,
-					position,
-					product.title.slice(0, 300),
-					product.price.slice(0, 40),
-					product.thumbnailUrl.slice(0, 2000),
-					product.externalProductId,
-					product.createdAt
-				)
-				.run();
+					)
+					.bind(
+						batch.id,
+						position,
+						product.title.slice(0, 300),
+						product.price.slice(0, 40),
+						product.thumbnailUrl.slice(0, 2000),
+						product.externalProductId,
+						product.createdAt
+					)
+			);
 			created += result.meta.changes;
 		}
 		return { created, matchedFaire };
@@ -363,30 +403,32 @@ export class RetailRepository {
 		const vendorKey = normalizedVendorKey(brand);
 		const dedupeKey = `shopify-vendor:${vendorKey || 'unassigned'}`;
 		const now = new Date().toISOString();
-		await this.db
-			.prepare(
-				`INSERT OR IGNORE INTO retail_orders
+		await this.write(
+			this.db
+				.prepare(
+					`INSERT OR IGNORE INTO retail_orders
 				(id, dedupe_key, title, brand, source, vendor_key, item_count, total, order_number, notes, created_at, updated_at)
 				VALUES (?1, ?2, ?3, ?4, 'shopify', ?5, 0, '', '', ?6, ?7, ?7)`
-			)
-			.bind(
-				crypto.randomUUID(),
-				dedupeKey,
-				`Shopify product intake — ${brand}`,
-				brand,
-				vendorKey,
-				'New products imported from Shopify. Review the vendor grouping and remove anything that should not be processed here.',
-				now
-			)
-			.run();
-		for (const step of RETAIL_STEPS) {
-			await this.db
-				.prepare(
-					`INSERT OR IGNORE INTO retail_order_steps (order_id, step_id)
-					 SELECT id, ?1 FROM retail_orders WHERE dedupe_key = ?2`
 				)
-				.bind(step.id, dedupeKey)
-				.run();
+				.bind(
+					crypto.randomUUID(),
+					dedupeKey,
+					`Shopify product intake — ${brand}`,
+					brand,
+					vendorKey,
+					'New products imported from Shopify. Review the vendor grouping and remove anything that should not be processed here.',
+					now
+				)
+		);
+		for (const step of RETAIL_STEPS) {
+			await this.write(
+				this.db
+					.prepare(
+						`INSERT OR IGNORE INTO retail_order_steps (order_id, step_id)
+					 SELECT id, ?1 FROM retail_orders WHERE dedupe_key = ?2`
+					)
+					.bind(step.id, dedupeKey)
+			);
 		}
 		const batch = await this.db
 			.prepare('SELECT id FROM retail_orders WHERE dedupe_key = ?1')
@@ -396,16 +438,19 @@ export class RetailRepository {
 		return batch;
 	}
 	async setStep(id: string, step: string, complete: boolean, actor: string): Promise<boolean> {
-		const result = await this.db
-			.prepare(
-				'UPDATE retail_order_steps SET completed_at = ?1, completed_by = ?2 WHERE order_id = ?3 AND step_id = ?4'
-			)
-			.bind(complete ? new Date().toISOString() : '', complete ? actor : '', id, step)
-			.run();
+		const result = await this.write(
+			this.db
+				.prepare(
+					'UPDATE retail_order_steps SET completed_at = ?1, completed_by = ?2 WHERE order_id = ?3 AND step_id = ?4'
+				)
+				.bind(complete ? new Date().toISOString() : '', complete ? actor : '', id, step)
+		);
 		return result.meta.changes > 0;
 	}
 	async remove(id: string): Promise<boolean> {
-		const result = await this.db.prepare('DELETE FROM retail_orders WHERE id = ?1').bind(id).run();
+		const result = await this.write(
+			this.db.prepare('DELETE FROM retail_orders WHERE id = ?1').bind(id)
+		);
 		return result.meta.changes > 0;
 	}
 }

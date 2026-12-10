@@ -161,6 +161,7 @@ export type DashboardActivityKind =
 export type CoLabActivity = {
 	id: string;
 	kind: 'Retail' | 'Check-in';
+	actor: string;
 	vendor: string;
 	summary: string;
 	created_at: string;

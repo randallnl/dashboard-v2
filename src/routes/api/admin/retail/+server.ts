@@ -41,7 +41,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	requireWritableMemberView(context);
 	const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
 	if (!body || typeof body !== 'object') error(400, 'Invalid request.');
-	const repository = new RetailRepository(platform!.env.DB);
+	const repository = new RetailRepository(platform!.env.DB, context.viewer.preferredName);
 	if (body.action === 'create') {
 		const title = typeof body.title === 'string' ? body.title.trim() : '';
 		const number =

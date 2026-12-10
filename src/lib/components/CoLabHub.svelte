@@ -119,7 +119,7 @@
 				{#each coLabActivity as entry (entry.id)}
 					<li><span class="admin-activity-kind">{entry.kind}</span><div>
 						{#if entry.vendor}<strong>{entry.vendor}</strong>{/if}
-						<p>{entry.summary}</p><time datetime={entry.created_at}>{new Date(entry.created_at).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/New_York'})}</time>
+						<p>{entry.summary}</p><small>By {entry.actor} · </small><time datetime={entry.created_at}>{new Date(entry.created_at).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/New_York'})}</time>
 					</div></li>
 				{/each}
 			</ol>{:else}<p>No CoLab activity yet.</p>{/if}

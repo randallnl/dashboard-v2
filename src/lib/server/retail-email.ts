@@ -69,7 +69,7 @@ export async function processRetailEmail(
 	const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)), (byte) =>
 		byte.toString(16).padStart(2, '0')
 	).join('');
-	await new RetailRepository(env.DB).create({
+	await new RetailRepository(env.DB, 'Faire email intake').create({
 		title: (details.brand || subject).slice(0, 200),
 		orderNumber: details.orderNumber || faireOrderNumber(`${subject}\n${text}`),
 		notes: savedFaireEmailText(`Forwarded by: ${message.from}\n\n${text}`).slice(0, 20000),
