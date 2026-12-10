@@ -32,7 +32,7 @@
 		websiteUrl: string;
 		creativeGroundUrl: string;
 		initialAvailableShifts: Shift[];
-		coLabActivity: import('$lib/types/domain').CoLabRetailActivity[];
+		coLabActivity: import('$lib/types/domain').CoLabActivity[];
 		upcomingCoLabEvents: ProjectEventRecord[];
 	} = $props();
 
@@ -117,12 +117,12 @@
 			<h2 id="colab-activity-title">CoLab recent activity</h2>
 			{#if coLabActivity.length}<ol>
 				{#each coLabActivity as entry (entry.id)}
-					<li><span class="admin-activity-kind">Retail</span><div>
+					<li><span class="admin-activity-kind">{entry.kind}</span><div>
 						{#if entry.vendor}<strong>{entry.vendor}</strong>{/if}
 						<p>{entry.summary}</p><time datetime={entry.created_at}>{new Date(entry.created_at).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/New_York'})}</time>
 					</div></li>
 				{/each}
-			</ol>{:else}<p>No retail activity yet.</p>{/if}
+			</ol>{:else}<p>No CoLab activity yet.</p>{/if}
 		</section>
 	{:else if activeSubpage === 'inventory'}
 		{#key viewerCapabilities.isAdmin && !isViewingAs}

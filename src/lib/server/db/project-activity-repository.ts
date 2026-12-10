@@ -1,4 +1,4 @@
-import type { DashboardActivity, DashboardActivityKind } from '$lib/types/domain';
+import type { CoLabActivity, DashboardActivity, DashboardActivityKind } from '$lib/types/domain';
 import type { Database } from './types';
 
 type ActivityRow = {
@@ -28,10 +28,13 @@ function mapActivity(row: ActivityRow): DashboardActivity {
 export class ProjectActivityRepository {
 	constructor(private readonly db: Database) {}
 
-	async listCoLabRecent() {
+	async listCoLabRecent(limit = 20): Promise<CoLabActivity[]> {
 		const result = await this.db.prepare(
-			`SELECT id,vendor,summary,created_at FROM retail_activity ORDER BY created_at DESC,id DESC LIMIT 20`
-		).all<{id:number;vendor:string;summary:string;created_at:string}>();
+			`SELECT 'retail:' || id AS id, 'Retail' AS kind, vendor, summary, created_at FROM retail_activity
+			 UNION ALL
+			 SELECT 'checkin:' || id, 'Check-in', '', summary, created_at FROM colab_checkins
+			 ORDER BY created_at DESC, id DESC LIMIT ?`
+		).bind(limit).all<CoLabActivity>();
 		return result.results;
 	}
 
@@ -41,6 +44,11 @@ export class ProjectActivityRepository {
 				// D1 permits five terms per compound SELECT. Materialize the operations feed
 				// separately so the outer query can still order and limit all sources together.
 				`WITH operations_activity(id,kind,source,event_id,title,summary,author_label,created_at) AS MATERIALIZED (
+					SELECT 'checkin:' || id, 'colab_checkin', 'colab', '', 'CoLab check-in', summary, '', created_at
+					FROM colab_checkins
+
+					UNION ALL
+
 					SELECT 'retail:' || r.id,'retail_action','retail','',r.title,r.summary,
 						COALESCE(member.preferred_name,''),r.created_at
 					FROM retail_activity r LEFT JOIN member_directory member ON member.id=r.member_id

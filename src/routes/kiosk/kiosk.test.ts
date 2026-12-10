@@ -18,14 +18,15 @@ function members() {
 		{ id: '4', preferredName: 'Vic Example', membershipType: 'Volunteer' }
 	] as Member[]);
 }
+const recordCheckin = vi.fn(() => ({ run: async () => ({ success: true }) }));
 function submit(fields: Record<string, string> | URLSearchParams) {
 	const request = new Request('https://example.org/kiosk', {
 		method: 'POST',
 		body: new URLSearchParams(fields)
 	});
-	return actions.default({ platform, request } as unknown as Parameters<typeof actions.default>[0]);
+	return actions.default({ platform: { env: { ...platform.env, DB: { prepare: () => ({ bind: recordCheckin }) } } }, request } as unknown as Parameters<typeof actions.default>[0]);
 }
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); recordCheckin.mockClear(); });
 
 it('returns only abbreviated eligible names and IDs', async () => {
 	members();
@@ -58,6 +59,8 @@ it.each(['member', 'guest', 'feedback'])(
 				notes: 'Test'
 			})
 		).toEqual({ saved: true });
+		if (mode === 'feedback') expect(recordCheckin).not.toHaveBeenCalled();
+		else expect(recordCheckin).toHaveBeenCalledWith('3', mode === 'guest' ? 'A guest checked in.' : 'Member check-in · Hosting');
 		const variables = write.mock.calls[0][1];
 		expect(variables.board).toBe('18408298018');
 		expect(JSON.parse(String(variables.values))).toMatchObject({

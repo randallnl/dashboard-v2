@@ -39,7 +39,7 @@
 				});
 	}
 	function reset() {
-		if (saved && feedbackCategory.endsWith('Announcement')) void invalidateAll();
+		if (saved) void invalidateAll();
 		clearTimeout(timer);
 		mode = null;
 		feedbackCategory = '';
@@ -91,6 +91,7 @@
 				{:else}
 					<h2>{mode === 'member' ? 'Activity logged' : 'Feedback received'}</h2>
 				{/if}
+				{#if message}<p>{message}</p>{/if}
 				<button onclick={reset}>Done</button>
 			</section>
 		{:else}
@@ -108,7 +109,7 @@
 						busy = false;
 						saved = result.type === 'success' && result.data?.saved === true;
 						message =
-							result.type === 'failure'
+							result.type === 'success' ? String(result.data?.notice ?? '') : result.type === 'failure'
 								? String(result.data?.message)
 								: 'Could not confirm your submission. Please check with a CoLab admin.';
 						restartTimer();
@@ -181,7 +182,8 @@
 			</form>
 		{/if}
 	</main>
-	<aside class="board announcements" aria-label="Recent announcements">
+	<div class="announcements">
+	<aside class="board" aria-label="Recent announcements">
 		<h2>Recent announcements</h2>
 		{#await data.announcements}<p>Loading announcements…</p>
 		{:then entries}
@@ -197,6 +199,23 @@
 			{/if}
 		{/await}
 	</aside>
+	<aside class="board" aria-labelledby="kiosk-activity-title">
+		<h2 id="kiosk-activity-title">Recent CoLab activity</h2>
+		{#await data.recentActivity}<p>Loading activity…</p>
+		{:then entries}
+			{#if entries === null}<p>Couldn’t load recent activity.</p>
+			{:else}
+				{#each entries as entry (entry.id)}
+					<article>
+						<strong>{entry.kind}{entry.vendor ? ' · ' + entry.vendor : ''}</strong>
+						<p>{entry.summary}</p>
+						<time datetime={entry.created_at}>{new Date(entry.created_at).toLocaleString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})}</time>
+					</article>
+				{:else}<p>No CoLab activity yet.</p>{/each}
+			{/if}
+		{/await}
+	</aside>
+	</div>
 	<aside class="board events" aria-label="Upcoming events">
 		<h2>Upcoming events</h2>
 		{#await data.events}<p>Loading events…</p>
@@ -225,6 +244,7 @@
 		font-size: 1.1rem;
 		font-weight: 700;
 	}
+	.announcements {display:grid; gap:1rem; min-width:0;}
 	.board {
 		min-width: 0;
 		overflow-wrap: anywhere;

@@ -2,7 +2,7 @@ import { requestCategories, type InventoryChoice } from '$lib/inventory';
 import { fail } from '@sveltejs/kit';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { MemberDirectory } from '$lib/server/monday/members';
-import { ProjectEventRepository } from '$lib/server/db';
+import { ProjectActivityRepository, ProjectEventRepository } from '$lib/server/db';
 import {
 	ActivityDirectory,
 	ACTIVITY_BOARD_ID,
@@ -71,7 +71,8 @@ export const load: PageServerLoad = async ({ platform, setHeaders }) => {
 				)
 				.catch(() => null)
 		: null;
-	const common = { inventory, activities, feedbackTypes, events };
+	const recentActivity = db ? new ProjectActivityRepository(db).listCoLabRecent(6).catch(() => null) : null;
+	const common = { inventory, activities, feedbackTypes, events, recentActivity };
 	try {
 		const client = new MondayClient(await mondayToken(platform!.env.MONDAY_API_TOKEN));
 		const announcements = new ActivityDirectory(client).announcements().catch(() => null);
@@ -148,7 +149,22 @@ export const actions: Actions = {
 					values: JSON.stringify(values)
 				}
 			);
-			if (result.create_item?.id) return { saved: true };
+			if (result.create_item?.id) {
+				if (mode !== 'feedback') {
+					const summary = guest ? 'A guest checked in.' : selected.length
+						? 'Member check-in · ' + labels.join(', ')
+						: 'A member checked in.';
+					try {
+						await platform!.env.DB.prepare(
+							'INSERT INTO colab_checkins (monday_item_id, summary) VALUES (?, ?) ON CONFLICT(monday_item_id) DO NOTHING'
+						).bind(result.create_item.id, summary).run();
+					} catch {
+						console.error('Could not add confirmed kiosk check-in to recent activity.');
+						return { saved: true, notice: 'Check-in recorded. The recent activity feed could not be updated.' };
+					}
+				}
+				return { saved: true };
+			}
 		} catch {
 			// A timeout can occur after Monday has accepted the submission.
 		}

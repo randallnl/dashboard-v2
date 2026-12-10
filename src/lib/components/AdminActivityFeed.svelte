@@ -5,6 +5,7 @@
 
 	function label(activity: DashboardActivity): string {
 		return {
+			colab_checkin: 'Check-in',
 			retail_action: 'Retail',
 			finance_reconciliation: 'Reconciliation',
 			project_created: 'New project',
@@ -54,7 +55,7 @@
 					<span class="admin-activity-kind">{label(activity)}</span>
 					<div>
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-						<a href={activity.source === 'retail' ? '/?view=colab&tab=retail' : activity.source === 'finance' ? `/operations?month=${encodeURIComponent(activity.eventId)}#reconciliation` : `/items/${activity.source}/${activity.eventId}`}>{activity.title}</a>
+						<a href={activity.source === 'colab' ? '/?view=colab&tab=activity' : activity.source === 'retail' ? '/?view=colab&tab=retail' : activity.source === 'finance' ? `/operations?month=${encodeURIComponent(activity.eventId)}#reconciliation` : `/items/${activity.source}/${activity.eventId}`}>{activity.title}</a>
 						<p>{activity.summary}</p>
 						<small>
 							{activity.authorLabel ? `${activity.authorLabel} · ` : ''}{relativeTime(

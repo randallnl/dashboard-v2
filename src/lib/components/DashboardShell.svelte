@@ -55,7 +55,7 @@
 			outstandingReconciliations: number;
 			financeSnapshotUpdatedAt: string;
 		} | null;
-		coLabActivity: import('$lib/types/domain').CoLabRetailActivity[];
+		coLabActivity: import('$lib/types/domain').CoLabActivity[];
 		adminActivity: DashboardActivity[];
 	} = $props();
 
