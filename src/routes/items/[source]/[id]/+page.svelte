@@ -1682,6 +1682,7 @@
 											(entry) => entry.task_id === task.id
 										)}
 										{#if data.canEdit}
+											{#if listing}<a href={resolve('/volunteer')}>View opportunities</a>{/if}
 											<details class="volunteer-settings">
 												<summary
 													>{listing ? 'Volunteer task · Published' : 'Make volunteer task'}</summary
@@ -1704,7 +1705,13 @@
 															required
 															value={listing?.description ?? ''}></textarea>
 													</label>
-													<p>
+													<label>Time commitment (optional)
+														<input name="commitment" maxlength="150" placeholder="Saturday, 10–11 am" value={listing?.commitment ?? ''} />
+													</label>
+													<label>Helpful skills or supplies (optional)
+														<textarea name="skills" maxlength="300" rows="2" value={listing?.skills ?? ''}></textarea>
+													</label>
+													<p>These details are public.
 														Anyone can see the task title, description, due date, project name,
 														dates and location. Signed-in members can open the full project,
 														including files and comments.
@@ -1719,6 +1726,11 @@
 											</details>
 										{:else if listing}<strong>Volunteer task</strong>
 											<p>{listing.description}</p>{/if}
+										{#if listing}
+											<p class="task-roster"><strong>Volunteers ({listing.volunteers.length})</strong>
+												{listing.volunteers.join(', ') || 'No sign-ups yet'}
+											</p>
+										{/if}
 									{/if}
 									{#if task.attachments.length}
 										<div class="task-files">
@@ -2004,7 +2016,9 @@
 		background: #edf3ec;
 		border-radius: 0.6rem;
 	}
-	.volunteer-settings textarea {
+	.task-roster { background:#edf3ec; padding:.6rem; border-radius:.5rem; }
+	.task-roster strong { margin-right:.5rem; }
+	.volunteer-settings input, .volunteer-settings textarea {
 		display: block;
 		width: 100%;
 		font: inherit;

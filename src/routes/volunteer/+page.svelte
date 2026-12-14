@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import VolunteerOpportunities from '$lib/components/VolunteerOpportunities.svelte';
 	import type { PageData } from './$types';
 	let { data }: { data: PageData } = $props();
@@ -6,7 +7,12 @@
 
 <svelte:head><title>Volunteer opportunities · Queerlective</title></svelte:head>
 <main id="main-content">
-	<VolunteerOpportunities opportunities={data.opportunities} signedIn={Boolean(data.session)} />
+	{#if data.session}<a href={resolve('/projects')}>← Projects</a>{/if}
+	<VolunteerOpportunities
+		readOnly={data.isViewingAs}
+		opportunities={data.opportunities}
+		signedIn={Boolean(data.session)}
+	/>
 </main>
 
 <style>

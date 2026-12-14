@@ -19,7 +19,7 @@ it.each(['Volunteer', 'Retail Only Member', 'CoLab Only Membership'])(
 			due_date: null,
 			description: 'Help set up'
 		};
-		const prepare = vi.fn(() => ({ all: async () => ({ results: [entry] }) }));
+		const prepare = vi.fn(() => ({ bind: () => ({ all: async () => ({ results: [entry] }) }) }));
 		const data = await load({
 			parent: async () => ({
 				session: {},
@@ -36,12 +36,14 @@ it.each(['Volunteer', 'Retail Only Member', 'CoLab Only Membership'])(
 );
 
 it('allows anonymous browsing of listings while requiring login for project details', async () => {
-	const prepare = vi.fn(() => ({ all: async () => ({ results: [] }) }));
+	const prepare = vi.fn(() => ({ bind: () => ({ all: async () => ({ results: [] }) }) }));
 	const platform = { env: { DB: { prepare } } };
 	expect(
-		await publicPage({ platform, setHeaders: vi.fn() } as unknown as Parameters<
-			typeof publicPage
-		>[0])
+		await publicPage({
+			parent: async () => ({ member: null }),
+			platform,
+			setHeaders: vi.fn()
+		} as unknown as Parameters<typeof publicPage>[0])
 	).toEqual({ opportunities: [] });
 	expect(prepare).toHaveBeenCalledWith(expect.stringContaining('FROM open_volunteer_tasks'));
 	await expect(

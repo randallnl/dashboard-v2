@@ -44,7 +44,11 @@
 
 	<main class="projects-main" id="main-content">
 		{#if !data.manager}
-			<VolunteerOpportunities opportunities={data.opportunities} signedIn />
+			<VolunteerOpportunities
+				readOnly={data.isViewingAs}
+				opportunities={data.opportunities}
+				signedIn
+			/>
 		{:else}<div class="projects-page-rails">
 				<ProjectRail kind="ongoing" projects={data.ongoingProjects} />
 

@@ -1,3 +1,4 @@
+import { projectVolunteerTasks } from '$lib/server/volunteer-tasks';
 import {
 	CommentRepository,
 	GivebutterRepository,
@@ -82,14 +83,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		error(403, 'This event is not included with this membership.');
 	}
 	const db = platform!.env.DB;
-	const volunteerTasks = openProject
-		? (
-				await db
-					.prepare('SELECT task_id,description FROM open_volunteer_tasks WHERE project_id=?')
-					.bind(record.id)
-					.all<{ task_id: string; description: string }>()
-			).results
-		: [];
+	const volunteerTasks = openProject ? await projectVolunteerTasks(db, record.id) : [];
 	const projectEmailInboxToken =
 		source === 'project' && canEdit ? await projectEmailToken(db, record.id) : '';
 	const quickLinkIncluded =
@@ -240,21 +234,25 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const taskId = String(form.get('taskId') ?? '').trim();
 		const description = String(form.get('description') ?? '').trim();
+		const commitment = String(form.get('commitment') ?? '').trim();
+		const skills = String(form.get('skills') ?? '').trim();
 		if (!taskId) error(400, 'Choose a task.');
 		if (form.get('action') === 'remove') {
 			await env.DB.prepare('DELETE FROM volunteer_tasks WHERE project_id=? AND task_id=?')
 				.bind(params.id, taskId)
 				.run();
 		} else {
+			if (commitment.length > 150 || skills.length > 300)
+				return fail(400, { message: 'Shorten the time commitment or skills.' });
 			if (!description || description.length > 3000)
 				return fail(400, { message: 'Describe the volunteer role in up to 3,000 characters.' });
 			const result = await env.DB.prepare(
-				`INSERT INTO volunteer_tasks (project_id,task_id,description)
-				SELECT project_id,task_id,?3 FROM eligible_volunteer_tasks
+				`INSERT INTO volunteer_tasks (project_id,task_id,description,commitment,skills)
+				SELECT project_id,task_id,?3,?4,?5 FROM eligible_volunteer_tasks
 				WHERE project_id=?1 AND task_id=?2
-				ON CONFLICT(project_id,task_id) DO UPDATE SET description=excluded.description`
+				ON CONFLICT(project_id,task_id) DO UPDATE SET description=excluded.description,commitment=excluded.commitment,skills=excluded.skills`
 			)
-				.bind(params.id, taskId, description)
+				.bind(params.id, taskId, description, commitment, skills)
 				.run();
 			if (!result.meta.changes) return fail(409, { message: 'This task is no longer available.' });
 		}

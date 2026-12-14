@@ -1,7 +1,16 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import type { Opportunity } from '$lib/server/volunteer-tasks';
-	let { opportunities, signedIn }: { opportunities: Opportunity[]; signedIn: boolean } = $props();
+	let {
+		opportunities,
+		signedIn,
+		readOnly = false
+	}: { opportunities: Opportunity[]; signedIn: boolean; readOnly?: boolean } = $props();
+	let pending = $state('');
+	let mine = $state(false);
+	const joined = $derived(opportunities.filter((task) => task.signed_up));
 
 	function date(value: string) {
 		return new Date(value + 'T12:00:00Z').toLocaleDateString('en-US', {
@@ -16,35 +25,159 @@
 <section aria-labelledby="opportunities-title">
 	<p class="eyebrow">Queerlective</p>
 	<h1 id="opportunities-title">Volunteer opportunities</h1>
+	<p class="intro">
+		Choose a task that fits your schedule. Each sign-up is for one task, so you can help with just
+		one part of a project or take on several.
+	</p>
+	{#if signedIn}
+		<p class="intro">
+			Your name will appear on the project’s task list for signed-in members. If your plans change,
+			you can withdraw here.
+		</p>
+		{#if readOnly}<p>Sign-ups are disabled while viewing another member’s dashboard.</p>{/if}
+		<div class="filters">
+			<button aria-pressed={!mine} onclick={() => (mine = false)}
+				>All tasks ({opportunities.length})</button
+			>
+			<button aria-pressed={mine} onclick={() => (mine = true)}
+				>My sign-ups ({joined.length})</button
+			>
+		</div>
+	{:else}
+		<p class="intro">
+			<a href={resolve('/')}>Sign in with your member email</a>, then open Projects to sign up and
+			see the full project, files and discussion.
+		</p>
+	{/if}
+	{#if page.form?.message && !page.form?.taskId}<p role="alert">{page.form.message}</p>{/if}
 	<div class="list">
-		{#each opportunities as task (task.project_id + '-' + task.task_id)}
-			<article>
-				{#if task.due_date}<span>Due {date(task.due_date)}</span>{/if}
+		{#each mine ? joined : opportunities as task (task.project_id + '-' + task.task_id)}
+			<article class:joined={task.signed_up === 1}>
+				<div class="badges">
+					{#if task.signed_up}<span>✓ You’re signed up</span>{/if}
+					{#if task.due_date}<span>Due {date(task.due_date)}</span>{/if}
+				</div>
 				<h2>{task.title}</h2>
+				<strong>What you’ll do</strong>
 				<p class="description">{task.description}</p>
+				{#if task.commitment}<div><b>Time commitment</b><br />{task.commitment}</div>{/if}
+				{#if task.skills}<div><b>Helpful skills or supplies</b><br />{task.skills}</div>{/if}
 				<footer>
+					<small>Project</small>
 					<strong>{task.project_title}</strong>
 					{#if task.date_value}<div>
-							{date(
+							Project dates · {date(
 								task.date_value
 							)}{#if task.end_date_value && task.end_date_value !== task.date_value}
 								– {date(task.end_date_value)}{/if}
 						</div>{/if}
-					{#if task.location}<div>{task.location}</div>{/if}
+					{#if task.location}<div>Location · {task.location}</div>{/if}
 				</footer>
+				<div>
+					{task.signup_count === 0
+						? 'Be the first to sign up'
+						: task.signup_count === 1
+							? '1 volunteer signed up'
+							: task.signup_count + ' volunteers signed up'}
+				</div>
+				{#if signedIn && !readOnly}
+					<form
+						method="POST"
+						action="?/taskSignup"
+						use:enhance={() => {
+							pending = task.task_id;
+							return async ({ update }) => {
+								try {
+									await update();
+								} finally {
+									pending = '';
+								}
+							};
+						}}
+					>
+						<input type="hidden" name="taskId" value={task.task_id} />
+						<input type="hidden" name="projectId" value={task.project_id} />
+						<button
+							class:withdraw={task.signed_up === 1}
+							disabled={!!pending}
+							name="intent"
+							value={task.signed_up ? 'withdraw' : 'join'}
+						>
+							{pending === task.task_id
+								? 'Saving…'
+								: task.signed_up
+									? 'Withdraw from task'
+									: 'Sign up for this task'}
+						</button>
+					</form>
+					{#if page.form?.taskId === task.task_id && page.form?.projectId === task.project_id}<div
+							role="status"
+						>
+							{page.form.message}
+						</div>{/if}
+				{/if}
 				{#if signedIn}
 					<a href={resolve('/items/[source]/[id]', { source: 'project', id: task.project_id })}
 						>View full project →</a
 					>
 				{:else}
-					<a href={resolve('/')}>Sign in to see project details →</a>
+					<a href={resolve('/')}>Sign in to volunteer →</a>
 				{/if}
 			</article>
-		{:else}<p>There are no open volunteer tasks right now.</p>{/each}
+		{:else}<p>
+				{mine
+					? 'You have no active sign-ups. Select All tasks to find a way to help.'
+					: 'There are no open volunteer tasks right now. Check back for new ways to help.'}
+			</p>{/each}
 	</div>
 </section>
 
 <style>
+	.intro {
+		max-width: 68ch;
+		line-height: 1.55;
+		margin: 0.6rem 0 1.2rem;
+	}
+	.badges,
+	.filters {
+		display: flex;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+	}
+	.badges:empty {
+		display: none;
+	}
+	.filters {
+		margin: 1.4rem 0;
+	}
+	button {
+		padding: 0.65rem 1rem;
+		font: inherit;
+		font-weight: 700;
+		background: #194639;
+		color: white;
+		border: 1px solid #194639;
+		border-radius: 2rem;
+		cursor: pointer;
+	}
+	button[aria-pressed='false'],
+	button.withdraw {
+		color: #194639;
+		background: white;
+	}
+	button:disabled {
+		opacity: 0.65;
+		cursor: wait;
+	}
+	article.joined {
+		border: 2px solid #34745d;
+	}
+	footer small {
+		display: block;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+	}
+
 	h1 {
 		font-size: clamp(2rem, 5vw, 3rem);
 		max-width: none;

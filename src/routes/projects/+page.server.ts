@@ -1,4 +1,4 @@
-import { listOpportunities } from '$lib/server/volunteer-tasks';
+import { listOpportunities, taskSignup } from '$lib/server/volunteer-tasks';
 import { error } from '@sveltejs/kit';
 import { ProjectEventRepository } from '$lib/server/db';
 import type { PageServerLoad } from './$types';
@@ -17,7 +17,7 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 	}
 	const manager = layout.capabilities?.canManageProjects && !layout.isViewingAs;
 	const opportunities =
-		!manager && platform?.env.DB ? await listOpportunities(platform.env.DB) : [];
+		!manager && platform?.env.DB ? await listOpportunities(platform.env.DB, layout.member.id) : [];
 	const records =
 		manager && platform?.env.DB
 			? await new ProjectEventRepository(platform.env.DB).list({
@@ -50,3 +50,5 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 		highPriorityProjects
 	};
 };
+
+export const actions = { taskSignup };
