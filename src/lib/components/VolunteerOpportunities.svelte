@@ -23,19 +23,43 @@
 </script>
 
 <section aria-labelledby="opportunities-title">
-	<p class="eyebrow">Queerlective</p>
-	<h1 id="opportunities-title">Volunteer opportunities</h1>
-	<p class="intro">
-		Choose a task that fits your schedule. Each sign-up is for one task, so you can help with just
-		one part of a project or take on several.
-	</p>
-	{#if signedIn}
-		<p class="intro">
-			Your name will appear on the project’s task list for signed-in members. If your plans change,
-			you can withdraw here.
-		</p>
-		{#if readOnly}<p>Sign-ups are disabled while viewing another member’s dashboard.</p>{/if}
-		<div class="filters">
+	<div class="welcome">
+		<div>
+			<p class="eyebrow">Queerlective</p>
+			<h1 id="opportunities-title">Volunteer opportunities</h1>
+			<p class="intro">
+				Choose a task that fits your schedule. Each sign-up is for one task, so you can help with
+				just one part of a project or take on several.
+			</p>
+			{#if signedIn}
+				<p class="intro">
+					Your name will appear on the project’s task list for signed-in members. If your plans
+					change, you can withdraw here.
+				</p>
+				{#if readOnly}<p>Sign-ups are disabled while viewing another member’s dashboard.</p>{/if}
+			{:else}
+				<p class="intro">
+					<a href={resolve('/')}>Sign in with your member email</a>, then open Projects to sign up
+					and see the full project, files and discussion.
+				</p>
+			{/if}
+		</div>
+		<div class="photos">
+			<img
+				src="/images/volunteer-portrait.jpg"
+				width="600"
+				height="750"
+				alt="Three people smiling together with a portrait at a Queerlective art booth"
+			/>
+			<img
+				src="/images/volunteer-flowers.jpg"
+				width="600"
+				height="901"
+				alt="Colorful painted flowers lining a path at an outdoor event"
+			/>
+		</div>
+	</div>
+	{#if signedIn}<div class="filters">
 			<button aria-pressed={!mine} onclick={() => (mine = false)}
 				>All tasks ({opportunities.length})</button
 			>
@@ -43,11 +67,6 @@
 				>My sign-ups ({joined.length})</button
 			>
 		</div>
-	{:else}
-		<p class="intro">
-			<a href={resolve('/')}>Sign in with your member email</a>, then open Projects to sign up and
-			see the full project, files and discussion.
-		</p>
 	{/if}
 	{#if page.form?.message && !page.form?.taskId}<p role="alert">{page.form.message}</p>{/if}
 	<div class="list">
@@ -133,6 +152,65 @@
 </section>
 
 <style>
+	.welcome {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) min(38%, 26rem);
+		align-items: center;
+		gap: 2rem;
+		margin-bottom: 2rem;
+	}
+	.welcome .intro:last-child {
+		margin-bottom: 0;
+	}
+	.photos {
+		display: flex;
+		align-items: center;
+		padding: 0.75rem 4% 1rem 2%;
+	}
+	.photos img {
+		display: block;
+		width: 55%;
+		height: auto;
+		aspect-ratio: 4/5;
+		object-fit: cover;
+		border: 0.38rem solid white;
+		border-radius: 0.7rem;
+		box-shadow: 0 0.25rem 0.9rem #30291a26;
+		transform: rotate(-4deg);
+		position: relative;
+		z-index: 1;
+	}
+	.photos img + img {
+		width: 50%;
+		margin-left: -5%;
+		transform: rotate(5deg);
+		z-index: 0;
+	}
+	@media (max-width: 45rem) {
+		.welcome {
+			grid-template-columns: 1fr;
+			gap: 1rem;
+			margin-bottom: 1.25rem;
+		}
+		.photos {
+			padding: 0.25rem 2%;
+			gap: 0.6rem;
+		}
+		.photos img,
+		.photos img + img {
+			width: calc(50% - 0.3rem);
+			height: clamp(7rem, 34vw, 10rem);
+			margin: 0;
+			transform: rotate(-2deg);
+			object-position: center 38%;
+			border-width: 0.25rem;
+		}
+		.photos img + img {
+			transform: rotate(2deg);
+			object-position: center 48%;
+		}
+	}
+
 	.intro {
 		max-width: 68ch;
 		line-height: 1.55;
@@ -185,7 +263,7 @@
 	}
 	.list {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
 		gap: 1rem;
 	}
 	article {
@@ -200,6 +278,9 @@
 		gap: 0.8rem;
 	}
 	h2 {
+		max-width: none;
+		width: 100%;
+		line-height: 1.2;
 		font-size: 1.45rem;
 		margin: 0;
 	}
