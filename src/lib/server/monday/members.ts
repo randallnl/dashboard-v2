@@ -169,6 +169,33 @@ export class MemberDirectory {
 		return items.map(mapMondayMember);
 	}
 
+	async registerVolunteer(name: string, email: string): Promise<Member> {
+		const existing = await this.findByEmail(email);
+		if (existing) return existing;
+		const result = await this.monday.request<{ create_item: MondayMemberItem }>(
+			`mutation RegisterVolunteer($board:ID!, $name:String!, $values:JSON!, $columns:[String!]!){
+				create_item(board_id:$board,item_name:$name,column_values:$values){
+					id name column_values(ids:$columns){id text value}
+				}
+			}`,
+			{
+				board: MEMBERS_BOARD_ID,
+				name,
+				columns: COLUMN_IDS,
+				values: JSON.stringify({
+					[MEMBER_COLUMNS.preferredName]: name,
+					[MEMBER_COLUMNS.email]: { email, text: email },
+					[MEMBER_COLUMNS.membershipType]: { label: 'Volunteer' },
+					[MEMBER_COLUMNS.signUpDate]: { date: new Date().toISOString().slice(0, 10) }
+				})
+			}
+		);
+		const member = mapMondayMember(result.create_item);
+		if (!member.id || member.email !== email || member.membershipType !== 'Volunteer')
+			throw new Error('Volunteer membership could not be confirmed');
+		return member;
+	}
+
 	async findByEmail(email: string): Promise<Member | null> {
 		const normalized = normalizeEmail(email);
 		if (!normalized) return null;

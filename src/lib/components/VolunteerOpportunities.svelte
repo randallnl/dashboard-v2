@@ -39,8 +39,8 @@
 				{#if readOnly}<p>Sign-ups are disabled while viewing another member’s dashboard.</p>{/if}
 			{:else}
 				<p class="intro">
-					<a href={resolve('/')}>Sign in with your member email</a>, then open Projects to sign up
-					and see the full project, files and discussion.
+					New here? <a href={resolve('/volunteer/signup')}>Create a volunteer account</a> with your
+					email. Already a member? <a href={resolve('/')}>Sign in</a> to choose a task.
 				</p>
 			{/if}
 		</div>
@@ -71,7 +71,7 @@
 	{#if page.form?.message && !page.form?.taskId}<p role="alert">{page.form.message}</p>{/if}
 	<div class="list">
 		{#each mine ? joined : opportunities as task (task.project_id + '-' + task.task_id)}
-			<article class:joined={task.signed_up === 1}>
+			<article id={'task-' + task.task_id} class:joined={task.signed_up === 1}>
 				<div class="badges">
 					{#if task.signed_up}<span>✓ You’re signed up</span>{/if}
 					{#if task.due_date}<span>Due {date(task.due_date)}</span>{/if}
@@ -140,7 +140,12 @@
 						>View full project →</a
 					>
 				{:else}
-					<a href={resolve('/')}>Sign in to volunteer →</a>
+					<a
+						class="register"
+						href={resolve(`/volunteer/signup?task=${encodeURIComponent(task.task_id)}`)}
+						>New volunteer sign-up →</a
+					>
+					<a href={resolve('/')}>Member sign-in</a>
 				{/if}
 			</article>
 		{:else}<p>
@@ -228,7 +233,12 @@
 	.filters {
 		margin: 1.4rem 0;
 	}
-	button {
+	a.register {
+		text-decoration: none;
+		color: white;
+	}
+	button,
+	a.register {
 		padding: 0.65rem 1rem;
 		font: inherit;
 		font-weight: 700;
