@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import { page as currentPage } from '$app/state';
 	import DiscordEventPublisher from '$lib/components/DiscordEventPublisher.svelte';
 	import { projectPhotoPath, canDisplayProjectPhoto } from '$lib/project-photo';
 	let savingPoster = $state(false);
@@ -909,7 +911,9 @@
 />
 
 <main class="item-dashboard" id="main-content">
-	<a href={data.canEdit ? resolve('/projects') : resolve('/?view=calendar')}>← Back to dashboard</a>
+	<a href={data.record.source === 'project' ? resolve('/projects') : resolve('/?view=calendar')}
+		>← Back to dashboard</a
+	>
 
 	<div
 		class="project-detail-rails"
@@ -945,14 +949,6 @@
 					</section>
 				{/if}
 				{#if data.canEdit && data.record.source === 'project'}
-					<section class="colab-events-rail-card">
-						<h3>Volunteer visibility</h3>
-						<p>{data.record.openToVolunteers ? 'Open to volunteers. All signed-in members can see the project summary.' : 'Closed to volunteers.'}</p>
-						<form method="POST" action="?/volunteerAccess">
-							<button class="text-button" name="open" value={data.record.openToVolunteers?'0':'1'}>{data.record.openToVolunteers?'Close to volunteers':'Open to volunteers'}</button>
-						</form>
-					</section>
-
 					<section class="project-drive-workspace" aria-labelledby="project-drive-workspace-title">
 						<div>
 							<p class="eyebrow">Google Drive workspace</p>
@@ -1365,6 +1361,9 @@
 										<span class="task-check" aria-hidden="true"></span>
 										<div>
 											<strong>{task.title}</strong>
+											{#each data.volunteerTasks.filter((entry) => entry.task_id === task.id) as listing (listing.task_id)}
+												<p><b>Volunteer task</b> · {listing.description}</p>
+											{/each}
 											<small>
 												{task.dueDate
 													? `Due ${dateTimeLabel(task.dueDate)}`
@@ -1659,6 +1658,7 @@
 						<small>Saved to Monday</small>
 					</form>
 				{/if}
+				{#if currentPage.form?.message}<p role="status">{currentPage.form.message}</p>{/if}
 				{#if taskMessage}<p class="task-message" role="status">{taskMessage}</p>{/if}
 				{#if tasks.length}
 					<div class="project-task-list">
@@ -1677,6 +1677,49 @@
 												>Completed {dateTimeLabel(task.completionDate)}</time
 											>{/if}
 									</div>
+									{#if data.record.source === 'project' && !task.completed}
+										{@const listing = data.volunteerTasks.find(
+											(entry) => entry.task_id === task.id
+										)}
+										{#if data.canEdit}
+											<details class="volunteer-settings">
+												<summary
+													>{listing ? 'Volunteer task · Published' : 'Make volunteer task'}</summary
+												>
+												<form
+													method="POST"
+													action="?/volunteerTask"
+													use:enhance={() =>
+														async ({ update }) => {
+															await update({ reset: false });
+														}}
+												>
+													<input type="hidden" name="taskId" value={task.id} />
+													<label
+														>What will volunteers do?
+														<textarea
+															name="description"
+															rows="3"
+															maxlength="3000"
+															required
+															value={listing?.description ?? ''}></textarea>
+													</label>
+													<p>
+														Anyone can see the task title, description, due date, project name,
+														dates and location. Signed-in members can open the full project,
+														including files and comments.
+													</p>
+													<button type="submit"
+														>{listing ? 'Update listing' : 'Publish volunteer task'}</button
+													>
+													{#if listing}<button name="action" value="remove" formnovalidate
+															>Stop listing</button
+														>{/if}
+												</form>
+											</details>
+										{:else if listing}<strong>Volunteer task</strong>
+											<p>{listing.description}</p>{/if}
+									{/if}
 									{#if task.attachments.length}
 										<div class="task-files">
 											{#each task.attachments as attachment (`${task.id}-${attachment.url}`)}
@@ -1946,3 +1989,30 @@
 		</aside>
 	</div>
 </main>
+
+<style>
+	.volunteer-settings {
+		margin: 0.65rem 0;
+	}
+	.volunteer-settings summary {
+		color: #194639;
+		cursor: pointer;
+		font-weight: 700;
+	}
+	.volunteer-settings form {
+		padding: 0.8rem;
+		background: #edf3ec;
+		border-radius: 0.6rem;
+	}
+	.volunteer-settings textarea {
+		display: block;
+		width: 100%;
+		font: inherit;
+	}
+	.volunteer-settings button {
+		padding: 0.55rem;
+		margin: 0.2rem;
+		border-radius: 0.4rem;
+		cursor: pointer;
+	}
+</style>

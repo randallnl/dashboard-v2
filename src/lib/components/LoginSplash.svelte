@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 
 	let { authStatus = null }: { authStatus?: string | null } = $props();
@@ -87,6 +88,7 @@
 			{/if}
 		</div>
 
+		<p class="help"><a href={resolve('/volunteer')}>Browse volunteer opportunities</a></p>
 		<p class="help">
 			Need help? Email <a href="mailto:Randall@queerlective.com">Randall@queerlective.com</a>.
 		</p>

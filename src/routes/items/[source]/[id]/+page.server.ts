@@ -11,9 +11,9 @@ import {
 } from '$lib/server/db';
 import { attendeeEmails } from '$lib/server/monday/events';
 import type { ProjectEventSource } from '$lib/types/domain';
-import {isVolunteerMember} from '$lib/auth/capabilities';
-import {loadMemberContext,requireProjectManager} from '$lib/server/auth/member-context';
-import { error,redirect } from '@sveltejs/kit';
+import { isVolunteerMember } from '$lib/auth/capabilities';
+import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
+import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
 const PROJECT_EMAIL_INBOX = 'projects@nhsolidarityecosystem.com';
@@ -64,15 +64,17 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		(source === 'project'
 			? layout.viewerCapabilities.canManageProjects
 			: layout.viewerCapabilities.isAdmin);
-	if(record && source==='project' && !layout.capabilities.canManageProjects){
-		if(record.openToVolunteers && (record.adminOnly || isVolunteerMember(layout.member))) redirect(303,'/projects#project-'+encodeURIComponent(record.id));
-		if(isVolunteerMember(layout.member))error(404,'Project not found');
-	}
+	const openProject = source === 'project' && record?.openToVolunteers;
 	if (
 		!record ||
 		(record.adminOnly &&
-			!layout.viewerCapabilities.isAdmin &&
-			!(source === 'project' && layout.viewerCapabilities.canManageProjects))
+			!openProject &&
+			!layout.capabilities.isAdmin &&
+			!(source === 'project' && layout.capabilities.canManageProjects)) ||
+		(source === 'project' &&
+			isVolunteerMember(layout.member) &&
+			!layout.capabilities.canManageProjects &&
+			!openProject)
 	) {
 		error(404, 'Project or event not found');
 	}
@@ -80,6 +82,14 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		error(403, 'This event is not included with this membership.');
 	}
 	const db = platform!.env.DB;
+	const volunteerTasks = openProject
+		? (
+				await db
+					.prepare('SELECT task_id,description FROM open_volunteer_tasks WHERE project_id=?')
+					.bind(record.id)
+					.all<{ task_id: string; description: string }>()
+			).results
+		: [];
 	const projectEmailInboxToken =
 		source === 'project' && canEdit ? await projectEmailToken(db, record.id) : '';
 	const quickLinkIncluded =
@@ -91,9 +101,15 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 			? await new ShopifyEventPostRepository(db).findByProjectId(record.id)
 			: null;
 	const host = await new HostRepository(db).find(record.source, record.id);
-	const discord = source === 'project' && canEdit
-		? await db.prepare('SELECT guild_id,event_id,announcement_id FROM project_discord_events WHERE project_id=?').bind(record.id).first<{guild_id:string; event_id:string|null; announcement_id:string|null}>()
-		: null;
+	const discord =
+		source === 'project' && canEdit
+			? await db
+					.prepare(
+						'SELECT guild_id,event_id,announcement_id FROM project_discord_events WHERE project_id=?'
+					)
+					.bind(record.id)
+					.first<{ guild_id: string; event_id: string | null; announcement_id: string | null }>()
+			: null;
 	const memberRepository = new MemberRepository(db);
 	const driveRepository = new ProjectDriveRepository(db);
 	const [
@@ -109,7 +125,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		memberRepository.search('', 100),
 		new CommentRepository(db).list(record.source, record.id),
 		new VolunteerRepository(db).listParticipantsForEvent(record.source, record.id),
-		source === 'project'
+		source === 'project' && canEdit
 			? new ProjectEventRepository(db).list({ source: 'project', includeAdminOnly: true })
 			: Promise.resolve([]),
 		source === 'project' ? driveRepository.findFolder(source, record.id) : Promise.resolve(null),
@@ -187,6 +203,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 			: null,
 		attendees,
 		hasJoined,
+		volunteerTasks,
 		recentComments: comments.slice(-5).reverse(),
 		signups,
 		member: layout.member,
@@ -198,7 +215,9 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		readOnly: layout.isViewingAs,
 		quickLinkIncluded,
 		shopifyEventPost,
-		discordUrl: discord?.event_id ? `https://discord.com/events/${discord.guild_id}/${discord.event_id}` : '',
+		discordUrl: discord?.event_id
+			? `https://discord.com/events/${discord.guild_id}/${discord.event_id}`
+			: '',
 		discordAnnounced: !!discord?.announcement_id,
 		discordPending: !!discord && !discord.event_id,
 		projectStatusOptions,
@@ -213,15 +232,32 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 };
 
 export const actions: Actions = {
-	volunteerAccess: async ({locals,platform,params,request})=>{
-		const env=platform!.env;
-		const context=await loadMemberContext({session:locals.session,env});
+	volunteerTask: async ({ locals, platform, params, request }) => {
+		const env = platform!.env;
+		const context = await loadMemberContext({ session: locals.session, env });
 		requireProjectManager(context);
-		if(params.source!=='project')error(404);
-		const value=(await request.formData()).get('open');
-		if(value!=='1' && value!=='0')error(400,'Select a valid setting.');
-		const result=await env.DB.prepare("UPDATE project_event_records SET open_to_volunteers=? WHERE source='project' AND id=?").bind(Number(value),params.id).run();
-		if(!result.meta.changes)error(404,'Project not found');
-		return {volunteerSettingSaved:true};
+		if (params.source !== 'project') error(404);
+		const form = await request.formData();
+		const taskId = String(form.get('taskId') ?? '').trim();
+		const description = String(form.get('description') ?? '').trim();
+		if (!taskId) error(400, 'Choose a task.');
+		if (form.get('action') === 'remove') {
+			await env.DB.prepare('DELETE FROM volunteer_tasks WHERE project_id=? AND task_id=?')
+				.bind(params.id, taskId)
+				.run();
+		} else {
+			if (!description || description.length > 3000)
+				return fail(400, { message: 'Describe the volunteer role in up to 3,000 characters.' });
+			const result = await env.DB.prepare(
+				`INSERT INTO volunteer_tasks (project_id,task_id,description)
+				SELECT project_id,task_id,?3 FROM eligible_volunteer_tasks
+				WHERE project_id=?1 AND task_id=?2
+				ON CONFLICT(project_id,task_id) DO UPDATE SET description=excluded.description`
+			)
+				.bind(params.id, taskId, description)
+				.run();
+			if (!result.meta.changes) return fail(409, { message: 'This task is no longer available.' });
+		}
+		return { message: 'Volunteer listing saved.' };
 	}
 };

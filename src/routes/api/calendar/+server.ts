@@ -121,7 +121,7 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 					details: recordString(record.record, 'description'),
 					url:
 						recordString(record.record, 'registrationUrl') || recordString(record.record, 'link'),
-					canVolunteer: !record.adminOnly,
+					canVolunteer: !record.adminOnly || (record.source === 'project' && !!record.openToVolunteers),
 					isVolunteering: volunteerKeys.has(`${record.source}:${record.id}`),
 					isMine,
 					isDeadline: false,

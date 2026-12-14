@@ -266,7 +266,7 @@ export class ProjectEventRepository {
 				 WHERE date_value <> ''
 				   AND date_value <= ?2
 				   AND (end_date_value = '' OR end_date_value >= ?1)
-				   AND (?3 = 1 OR admin_only = 0)
+				   AND (?3 = 1 OR admin_only = 0 OR (source = 'project' AND open_to_volunteers = 1))
 				 ORDER BY date_value ASC, title ASC`
 			)
 			.bind(fromDate, throughDate, includeAdminOnly ? 1 : 0)

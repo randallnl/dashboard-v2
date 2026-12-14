@@ -23,7 +23,7 @@ async function requestedRecord(
 	if(record?.source==='project' && isVolunteerMember(context.member) && !record.openToVolunteers) error(404,'Project not found.');
 	if (
 		!record ||
-		(record.adminOnly &&
+		(record.adminOnly && !(record.source === 'project' && record.openToVolunteers) &&
 			!context.viewerCapabilities.isAdmin &&
 			!(record.source === 'project' && context.viewerCapabilities.canManageProjects))
 	) {

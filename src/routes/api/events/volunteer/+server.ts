@@ -30,7 +30,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		eventId
 	);
 	if(record?.source==='project' && isVolunteerMember(context.member) && !record.openToVolunteers) error(404,'Project not found.');
-	if (!record || record.adminOnly) {
+	if (!record || (record.adminOnly && !(record.source === 'project' && record.openToVolunteers))) {
 		error(404, 'This project or event is not available.');
 	}
 	if (context.capabilities.isRetailOnly && record.source === 'community') {

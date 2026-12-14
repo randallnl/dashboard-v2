@@ -1,4 +1,5 @@
 <script lang="ts">
+	import VolunteerOpportunities from '$lib/components/VolunteerOpportunities.svelte';
 	import { resolve } from '$app/paths';
 	import AdminProjectsPanel from '$lib/components/AdminProjectsPanel.svelte';
 	import MemberPortalNavigation from '$lib/components/MemberPortalNavigation.svelte';
@@ -43,19 +44,7 @@
 
 	<main class="projects-main" id="main-content">
 		{#if !data.manager}
-			<section aria-labelledby="opportunities-title">
-				<p class="eyebrow">Projects</p>
-				<h1 id="opportunities-title">Open to volunteers</h1>
-				{#each data.opportunities as project (project.id)}
-					<article id={'project-' + project.id} class="opportunity">
-						<h2>{project.title}</h2>
-						<p>
-							{[project.date_value, project.location, project.status].filter(Boolean).join(' · ')}
-						</p>
-						{#if project.description}<p>{project.description}</p>{/if}
-					</article>
-				{:else}<p>No projects are open to volunteers right now.</p>{/each}
-			</section>
+			<VolunteerOpportunities opportunities={data.opportunities} signedIn />
 		{:else}<div class="projects-page-rails">
 				<ProjectRail kind="ongoing" projects={data.ongoingProjects} />
 
@@ -64,6 +53,7 @@
 						<div>
 							<p class="eyebrow">Project workspace</p>
 							<h1 id="projects-page-title">Projects</h1>
+							<a href={resolve('/volunteer')}>Public volunteer opportunities ↗</a>
 						</div>
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 						<a
@@ -118,18 +108,3 @@
 		{/if}
 	</main>
 </div>
-
-<style>
-	.opportunity {
-		border-top: 1px solid #ccd7ce;
-		padding: 1rem 0;
-		scroll-margin-top: 6rem;
-	}
-	.opportunity h2 {
-		font-size: 1.2rem;
-		margin: 0;
-	}
-	.opportunity p {
-		white-space: pre-line;
-	}
-</style>
