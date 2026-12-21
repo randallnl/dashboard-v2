@@ -1,242 +1,250 @@
 <script lang="ts">
-	import ContentState from '$lib/components/ContentState.svelte';
-	import DataFreshness from '$lib/components/DataFreshness.svelte';
-	import type { Shift } from '$lib/types/domain';
-	import { onMount, untrack } from 'svelte';
-
+	import { invalidateAll } from '$app/navigation';
+	import { onMount } from 'svelte';
+	import type { monthlySlots } from '$lib/server/shifts/monthly';
+	type Slot = ReturnType<typeof monthlySlots>[number];
 	let {
-		isAdmin,
 		readOnly = false,
-		initialAvailableShifts = []
-	}: {
-		isAdmin: boolean;
-		readOnly?: boolean;
-		initialAvailableShifts?: Shift[];
-	} = $props();
-
-	let shifts = $state<Shift[]>(untrack(() => initialAvailableShifts));
-	let loading = $state(false);
-	let claimingId = $state('');
-	let message = $state('');
+		onChange,
+		onMonth
+	}: { readOnly?: boolean; onChange?: () => void; onMonth?: (month: string) => void } = $props();
+	let months = $state<string[]>([]);
+	let month = $state('');
+	let slots = $state<Slot[]>([]);
+	let selected = $state('');
+	let loading = $state(true);
+	let saving = $state(false);
 	let failed = $state(false);
-	let showShiftPicker = $state(false);
-	let selectedShiftId = $state('');
-	let syncedAt = $state(
-		untrack(() =>
-			initialAvailableShifts.reduce(
-				(latest, shift) => (shift.syncedAt > latest ? shift.syncedAt : latest),
-				''
-			)
-		)
-	);
-	const visibleShifts = $derived(shifts.slice(0, 3));
-
-	async function loadShifts() {
+	let message = $state('');
+	const available = $derived(slots.filter((s) => !s.covered));
+	const mine = $derived(slots.filter((s) => s.mine));
+	const choice = $derived(available.find((s) => s.id === selected));
+	const monthLabel = new Intl.DateTimeFormat('en-US', {
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'UTC'
+	});
+	const dayLabel = new Intl.DateTimeFormat('en-US', {
+		weekday: 'short',
+		month: 'short',
+		day: 'numeric',
+		timeZone: 'UTC'
+	});
+	function label(s: Slot) {
+		return dayLabel.format(new Date(s.date + 'T12:00:00Z')) + ' · ' + s.time;
+	}
+	let sequence = 0;
+	export function followCalendar(target: string) {
+		if (!saving && target !== month && months.includes(target)) void refresh(target);
+	}
+	export async function refresh(target = month) {
+		const current = ++sequence;
 		loading = true;
+		selected = '';
+		message = '';
 		failed = false;
 		try {
-			const response = await fetch('/api/shifts');
+			const response = await fetch('/api/shifts?month=' + encodeURIComponent(target));
 			const result = (await response.json()) as {
-				available?: Shift[];
-				covered?: Shift[];
+				months: string[];
+				month: string;
+				slots: Slot[];
 				message?: string;
-				syncedAt?: string;
 			};
+			if (current !== sequence) return;
 			if (!response.ok) throw new Error(result.message || 'Could not load shifts.');
-			shifts = result.available ?? [];
-			syncedAt = result.syncedAt ?? syncedAt;
+			slots = result.slots;
+			months = result.months;
+			month = result.month;
 		} catch (cause) {
+			if (current !== sequence) return;
 			failed = true;
+			slots = [];
 			message = cause instanceof Error ? cause.message : 'Could not load shifts.';
 		} finally {
-			loading = false;
+			if (current === sequence) loading = false;
 		}
 	}
-
-	async function claim(shift: Shift) {
-		claimingId = shift.id;
-		message = '';
-		const previousShifts = shifts;
-		shifts = shifts.filter((candidate) => candidate.id !== shift.id);
+	async function save(slot: Slot, release = false) {
+		if (
+			saving ||
+			readOnly ||
+			(release && !window.confirm('Release your shift on ' + label(slot) + '?'))
+		)
+			return;
+		saving = true;
 		try {
-			const response = await fetch('/api/shifts/signup', {
+			const response = await fetch(release ? '/api/shifts/switch' : '/api/shifts/signup', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ shiftId: shift.id })
+				body: JSON.stringify({ shiftId: slot.id, release })
 			});
-			const result = (await response.json()) as { shift?: Shift; message?: string };
-			if (!response.ok) throw new Error(result.message || 'Could not claim this shift.');
-			message = `You’re covering ${shift.title} on ${shift.dateLabel || shift.dateValue}. Monday confirmed the assignment.`;
-			failed = false;
-			selectedShiftId = '';
-			if (shifts.length === 0) showShiftPicker = false;
+			const result = (await response.json()) as { message?: string };
+			if (!response.ok) {
+				if (response.status === 409) await refresh();
+				throw new Error(result.message || 'Could not update the shift.');
+			}
+			onChange?.();
+			await refresh();
+			if (!failed) message = (release ? 'Released ' : 'You’re covering ') + label(slot) + '.';
+			await invalidateAll();
 		} catch (cause) {
-			shifts = previousShifts;
 			failed = true;
-			message = cause instanceof Error ? cause.message : 'Could not claim this shift.';
+			message = cause instanceof Error ? cause.message : 'Could not update the shift.';
 		} finally {
-			claimingId = '';
+			saving = false;
 		}
 	}
-
-	onMount(loadShifts);
+	onMount(() => {
+		void refresh();
+	});
 </script>
 
-<section class="shift-panel" id="shifts" aria-labelledby="available-shifts-title">
-	<div class="section-heading">
-		<div>
-			<p class="eyebrow">Studio coverage</p>
-			<h2 id="available-shifts-title">Available shifts</h2>
-		</div>
-		<DataFreshness {syncedAt} syncing={loading} />
-	</div>
-
-	{#if message}
-		<p class="shift-message" class:error={failed} role={failed ? 'alert' : 'status'}>{message}</p>
-	{/if}
-	{#if readOnly}
-		<p class="shift-message">Shift signup is disabled in administrator member view.</p>
-	{/if}
-
-	{#if loading}
-		<ContentState
-			kind="loading"
-			title="Loading shifts"
-			message="Checking current studio coverage."
-		/>
-	{:else if failed && shifts.length === 0}
-		<ContentState kind="error" title="Shifts unavailable" {message} onretry={loadShifts} />
-	{:else if shifts.length === 0}
-		<ContentState
-			kind="empty"
-			title="No open shifts"
-			message={isAdmin
-				? 'Everything is covered. Monday refreshes automatically every 15 minutes.'
-				: 'Everything currently listed is covered. Check back soon.'}
-		/>
-	{:else}
-		<div class="shift-list">
-			{#each visibleShifts as shift (shift.id)}
-				<article>
-					<div class="shift-date">
-						<strong>{shift.dateLabel || shift.dateValue}</strong>
-						<span>{shift.timeLabel}</span>
-					</div>
-					<div class="shift-description">
-						<h3>{shift.title}</h3>
-						<p>{shift.month}</p>
-					</div>
-					<button
-						type="button"
-						onclick={() => {
-							selectedShiftId = shift.id;
-							showShiftPicker = true;
-						}}
-						disabled={Boolean(claimingId) || readOnly}
-						aria-label={`View and sign up for ${shift.title} on ${shift.dateLabel || shift.dateValue}`}
-					>
-						{readOnly ? 'View details' : 'View & sign up'}
-					</button>
-				</article>
-			{/each}
-		</div>
-		{#if shifts.length > 3}
-			<button class="show-more-button" type="button" onclick={() => (showShiftPicker = true)}>
-				See all {shifts.length} open shifts
-			</button>
-		{/if}
-	{/if}
-
-	{#if showShiftPicker}
-		<div class="event-dialog-backdrop" role="presentation">
-			<div
-				class="event-dialog shift-picker-dialog"
-				role="dialog"
-				aria-modal="true"
-				aria-labelledby="shift-picker-title"
+<section class="shift-panel" id="shifts" aria-labelledby="shift-heading">
+	<h2 id="shift-heading">Host CoLab open hours</h2>
+	<p>
+		Choose a day that works for you each month. Hosting is optional. Only confirmed shifts appear on
+		the calendar.
+	</p>
+	<div class="picker">
+		<label
+			>Month
+			<select
+				disabled={loading || saving}
+				value={month}
+				onchange={(e) => {
+					const target = e.currentTarget.value;
+					onMonth?.(target);
+					void refresh(target);
+				}}
 			>
-				<div class="card-heading">
-					<div>
-						<p class="eyebrow">Upcoming coverage</p>
-						<h3 id="shift-picker-title">Choose an open CoLab shift</h3>
-					</div>
-					<button
-						type="button"
-						class="text-button"
-						onclick={() => {
-							showShiftPicker = false;
-							selectedShiftId = '';
-						}}
-					>
-						Close
-					</button>
-				</div>
-				<div class="shift-picker-list">
-					{#each shifts as shift (shift.id)}
-						<article class:expanded={selectedShiftId === shift.id}>
-							<div class="shift-picker-row-main">
-								<div>
-									<strong>{shift.dateLabel || shift.dateValue} · {shift.timeLabel}</strong>
-									<span>{shift.title}{shift.month ? ` · ${shift.month}` : ''}</span>
-								</div>
-								<button
-									type="button"
-									onclick={() => (selectedShiftId = shift.id)}
-									disabled={Boolean(claimingId) || readOnly}
-									aria-expanded={selectedShiftId === shift.id}
-								>
-									{readOnly ? 'View only' : 'Sign Up'}
-								</button>
-							</div>
-							{#if selectedShiftId === shift.id}
-								<div class="shift-signup-confirmation">
-									<h4>Confirm shift signup</h4>
-									<dl>
-										<div>
-											<dt>Shift</dt>
-											<dd>{shift.title}</dd>
-										</div>
-										<div>
-											<dt>Date</dt>
-											<dd>{shift.dateLabel || shift.dateValue}</dd>
-										</div>
-										<div>
-											<dt>Time</dt>
-											<dd>{shift.timeLabel}</dd>
-										</div>
-										{#if shift.month}
-											<div>
-												<dt>Schedule</dt>
-												<dd>{shift.month}</dd>
-											</div>
-										{/if}
-									</dl>
-									<p>
-										By confirming, your name will be added as the person covering this CoLab shift.
-									</p>
-									<div class="shift-confirm-actions">
-										<button
-											type="button"
-											onclick={() => claim(shift)}
-											disabled={Boolean(claimingId)}
-										>
-											{claimingId === shift.id ? 'Signing up…' : 'Confirm signup'}
-										</button>
-										<button
-											type="button"
-											class="text-button"
-											onclick={() => (selectedShiftId = '')}
-											disabled={Boolean(claimingId)}
-										>
-											Cancel
-										</button>
-									</div>
-								</div>
-							{/if}
-						</article>
-					{/each}
-				</div>
-			</div>
+				{#each months as key (key)}<option value={key}
+						>{monthLabel.format(new Date(key + '-01T12:00:00Z'))}</option
+					>{/each}
+			</select>
+		</label>
+		<label
+			>Available dates · Eastern time
+			<select bind:value={selected} disabled={!available.length || saving || loading}>
+				<option value=""
+					>{loading
+						? 'Checking dates…'
+						: available.length
+							? 'Choose a shift (' + available.length + ' open)'
+							: failed
+								? 'Dates unavailable'
+								: 'No open dates this month'}</option
+				>
+				{#each available as slot (slot.id)}<option value={slot.id}
+						>{label(slot)}{slot.title !== 'CoLab open hours' ? ' · ' + slot.title : ''}</option
+					>{/each}
+			</select>
+		</label>
+		<button
+			disabled={!choice || saving || loading || readOnly}
+			onclick={() => choice && save(choice)}>{saving ? 'Saving…' : 'Confirm sign-up'}</button
+		>
+	</div>
+	{#if readOnly}<p>Sign-ups are disabled while viewing another member’s dashboard.</p>{/if}
+	{#if message}<div class="shift-message" class:error={failed} role="status">
+			{message}
+			{#if failed}<button class="release" onclick={() => refresh()}>Refresh dates</button>{/if}
+		</div>{/if}
+	{#if mine.length && !loading}
+		<div class="mine">
+			<strong>Your shifts this month</strong>
+			{#each mine as slot (slot.id)}<span
+					>{label(slot)}
+					{#if !readOnly && slot.canRelease}<button
+							class="release"
+							disabled={saving}
+							onclick={() => save(slot, true)}
+							aria-label={'Release ' + label(slot)}>Release</button
+						>{/if}</span
+				>{/each}
 		</div>
 	{/if}
 </section>
+
+<style>
+	.shift-panel {
+		padding: 1.25rem 1.5rem;
+	}
+	h2 {
+		font-size: 1.35rem;
+		max-width: none;
+		line-height: 1.25;
+		letter-spacing: -0.025em;
+	}
+	p {
+		font-size: 0.94rem;
+		line-height: 1.45;
+		margin: 0.45rem 0 1rem;
+	}
+	.picker {
+		display: grid;
+		grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr) auto;
+		gap: 0.85rem;
+		align-items: end;
+	}
+	label {
+		min-width: 0;
+		display: grid;
+		gap: 0.4rem;
+		font-weight: 600;
+		font-size: 0.86rem;
+	}
+	select,
+	button {
+		border: 0;
+		border-radius: 0.6rem;
+		padding: 0.65rem 0.8rem;
+		min-height: 2.8rem;
+		font: inherit;
+		cursor: pointer;
+	}
+	select {
+		width: 100%;
+		min-width: 0;
+		background: #fffdf8;
+		color: #17251e;
+		font-size: 1rem;
+	}
+	button {
+		background: #edbd65;
+		color: #17251e;
+		font-weight: 700;
+	}
+	button:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.mine {
+		margin-top: 1rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.65rem;
+		font-size: 0.9rem;
+	}
+	.mine span {
+		border-radius: 1rem;
+		padding: 0.3rem 0.8rem;
+		background: #ffffff16;
+	}
+	.release {
+		background: transparent;
+		color: #ffda90;
+		text-decoration: underline;
+		min-height: 2rem;
+		padding: 0.25rem;
+	}
+	@media (max-width: 720px) {
+		.picker {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.shift-panel {
+			padding: 1rem;
+		}
+	}
+</style>

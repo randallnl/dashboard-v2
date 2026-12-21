@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import MemberPredictivePicker from '$lib/components/MemberPredictivePicker.svelte';
 	import type { Shift, ShiftSwitchRequest, UpcomingProjectAssignment } from '$lib/types/domain';
 	import { onMount } from 'svelte';
@@ -31,10 +32,7 @@
 
 	async function requestSwitch(release = false) {
 		if (!selectedShift || (!release && !replacement)) return;
-		if (
-			release &&
-			!window.confirm('Release this shift as open? This will update Monday immediately.')
-		)
+		if (release && !window.confirm('Release this shift and make it available to other members?'))
 			return;
 		switching = true;
 		switchMessage = '';
@@ -53,7 +51,7 @@
 			switchMessage = result.message || 'Switch request created.';
 			selectedShift = null;
 			replacement = null;
-			await loadSwitchRequests();
+			await Promise.all([loadSwitchRequests(), invalidateAll()]);
 		} catch (cause) {
 			switchMessage =
 				cause instanceof Error ? cause.message : 'Could not create the switch request.';
@@ -74,7 +72,7 @@
 			if (!response.ok) throw new Error(result.message || 'Could not respond to this request.');
 			switchMessage =
 				result.message || (responseChoice === 'accept' ? 'Switch accepted.' : 'Switch declined.');
-			await loadSwitchRequests();
+			await Promise.all([loadSwitchRequests(), invalidateAll()]);
 		} catch (cause) {
 			switchMessage = cause instanceof Error ? cause.message : 'Could not respond.';
 		} finally {
@@ -247,7 +245,6 @@
 				<p class="upcoming-empty">You aren’t assigned to an upcoming project or event.</p>
 			{/if}
 		</div>
-
 	</div>
 
 	{#if selectedShift}
@@ -288,7 +285,7 @@
 					>
 				</div>
 				<p class="automatic-sync-note">
-					Monday updates only after acceptance. The replacement will be notified by email.
+					The schedule updates after acceptance. The replacement will be notified by email.
 				</p>
 			</div>
 		</div>

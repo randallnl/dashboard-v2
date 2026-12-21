@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { newYorkDate } from '$lib/public/colab-updates';
 	import { datesInRange, monthBounds } from '$lib/calendar/month';
 	import ContentState from '$lib/components/ContentState.svelte';
 	import DataFreshness from '$lib/components/DataFreshness.svelte';
@@ -8,8 +9,18 @@
 	import { onMount } from 'svelte';
 	import { SvelteDate, SvelteMap, SvelteSet } from 'svelte/reactivity';
 
-	let { isAdmin = false, readOnly = false }: { isAdmin?: boolean; readOnly?: boolean } = $props();
-	const today = new Date().toISOString().slice(0, 10);
+	let {
+		isAdmin = false,
+		readOnly = false,
+		onMonth,
+		onReassign
+	}: {
+		isAdmin?: boolean;
+		readOnly?: boolean;
+		onReassign?: () => void;
+		onMonth?: (month: string) => void;
+	} = $props();
+	const today = newYorkDate();
 	let month = $state(today.slice(0, 7));
 	let view = $state<'month' | 'week' | 'agenda'>('month');
 	let focusDate = $state(today);
@@ -130,7 +141,9 @@
 		return coveredBy ? `Covered by ${coveredBy}` : 'Covered by a member';
 	}
 
-	async function load() {
+	let loadSequence = 0;
+	export async function load() {
+		const current = ++loadSequence;
 		loading = true;
 		message = '';
 		try {
@@ -151,6 +164,7 @@
 						}>
 				)
 			);
+			if (current !== loadSequence) return;
 			const failedIndex = responses.findIndex((response) => !response.ok);
 			if (failedIndex >= 0) {
 				throw new Error(results[failedIndex].message || 'Could not load the calendar.');
@@ -168,15 +182,23 @@
 				''
 			);
 		} catch (cause) {
-			message = cause instanceof Error ? cause.message : 'Could not load the calendar.';
+			if (current === loadSequence)
+				message = cause instanceof Error ? cause.message : 'Could not load the calendar.';
 		} finally {
-			loading = false;
+			if (current === loadSequence) loading = false;
 		}
 	}
 
 	async function changeView(nextView: typeof view) {
 		view = nextView;
 		if (nextView === 'week') await load();
+	}
+
+	export async function selectMonth(target: string) {
+		month = target;
+		focusDate = target + '-01';
+		if (view === 'week') view = 'month';
+		await load();
 	}
 
 	async function moveMonth(offset: number) {
@@ -187,6 +209,7 @@
 			const nextMonth = focusDate.slice(0, 7);
 			if (nextMonth !== month) {
 				month = nextMonth;
+				onMonth?.(month);
 				await load();
 			}
 			return;
@@ -195,6 +218,7 @@
 		const next = new Date(Date.UTC(year, monthNumber - 1 + offset, 1, 12));
 		month = next.toISOString().slice(0, 7);
 		focusDate = `${month}-01`;
+		onMonth?.(month);
 		await load();
 	}
 
@@ -314,52 +338,12 @@
 		}
 	}
 
-	async function coverShift() {
-		if (!selected || selected.source !== 'shift') return;
-		signingUp = true;
-		signupMessage = '';
-		try {
-			const response = await fetch('/api/shifts/signup', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ shiftId: selected.id })
-			});
-			const result = (await response.json()) as {
-				shift?: { coveredBy: string };
-				message?: string;
-			};
-			if (!response.ok || !result.shift) {
-				throw new Error(result.message || 'Could not cover this shift.');
-			}
-			selected.status = 'Covered';
-			selected.canVolunteer = false;
-			selected.isMine = true;
-			selected.details = `${selected.details.split(' · ')[0]} · ${result.shift.coveredBy}`;
-			events = events.map((event) =>
-				event.source === 'shift' && event.id === selected?.id
-					? {
-							...event,
-							status: 'Covered',
-							canVolunteer: false,
-							isMine: true,
-							details: selected.details
-						}
-					: event
-			);
-			signupMessage = 'You’re now covering this shift.';
-		} catch (cause) {
-			signupMessage = cause instanceof Error ? cause.message : 'Could not cover this shift.';
-		} finally {
-			signingUp = false;
-		}
-	}
-
 	async function assignShiftHost() {
 		if (!selected || selected.source !== 'shift' || !shiftHostSelection) return;
 		const member = shiftHostSelection;
 		if (
 			!window.confirm(
-				`Assign ${member.label} to this CoLab shift? Monday will be updated immediately.`
+				`Assign ${member.label} to this CoLab shift? The schedule will update immediately.`
 			)
 		) {
 			return;
@@ -393,6 +377,7 @@
 			);
 			shiftHostSelection = null;
 			shiftHostPickerKey += 1;
+			onReassign?.();
 			signupMessage = result.message || `Shift assigned to ${member.label}.`;
 		} catch (cause) {
 			signupMessage = cause instanceof Error ? cause.message : 'Could not assign the shift host.';
@@ -427,7 +412,6 @@
 	</div>
 	<DataFreshness {syncedAt} syncing={loading} />
 	<div class="calendar-legend" aria-label="Calendar color legend">
-		<span><i class="legend-swatch legend-shift-open"></i>Open CoLab shift</span>
 		<span><i class="legend-swatch legend-shift-covered"></i>Covered by a member</span>
 		<span><i class="legend-swatch legend-project"></i>Project</span>
 		<span><i class="legend-swatch legend-community"></i>Community event</span>
@@ -496,7 +480,6 @@
 										type="button"
 										onclick={() => openDetails(event)}
 										class={`calendar-event event-${event.source}`}
-										class:shift-open={event.source === 'shift' && event.status === 'Open'}
 										class:shift-covered={event.source === 'shift' && event.status === 'Covered'}
 										aria-label={`View details for ${event.title}`}
 									>
@@ -526,7 +509,6 @@
 									type="button"
 									onclick={() => openDetails(event)}
 									class={`calendar-event event-${event.source}`}
-									class:shift-open={event.source === 'shift' && event.status === 'Open'}
 									class:shift-covered={event.source === 'shift' && event.status === 'Covered'}
 								>
 									<span class="calendar-event-copy">
@@ -553,7 +535,6 @@
 						<button
 							type="button"
 							class="agenda-event"
-							class:shift-open={event.source === 'shift' && event.status === 'Open'}
 							class:shift-covered={event.source === 'shift' && event.status === 'Covered'}
 							onclick={() => openDetails(event)}
 						>
@@ -669,11 +650,7 @@
 					</dl>
 				{/if}
 				<div class="event-dialog-actions">
-					{#if selected.source === 'shift' && selected.canVolunteer}
-						<button type="button" onclick={coverShift} disabled={signingUp || readOnly}>
-							{readOnly ? 'View only' : signingUp ? 'Saving…' : 'Cover this shift'}
-						</button>
-					{:else if selected.canVolunteer}
+					{#if selected.canVolunteer && selected.source !== 'shift'}
 						<button
 							type="button"
 							onclick={volunteer}
@@ -721,7 +698,7 @@
 							onclick={assignShiftHost}
 							disabled={assigningShiftHost || !shiftHostSelection || readOnly}
 						>
-							{assigningShiftHost ? 'Updating Monday…' : 'Assign host'}
+							{assigningShiftHost ? 'Updating…' : 'Assign host'}
 						</button>
 					</div>
 				{/if}

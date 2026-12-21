@@ -1,3 +1,4 @@
+import {newYorkDate} from '$lib/public/colab-updates';
 import {isVolunteerMember} from '$lib/auth/capabilities';
 import {
 	FinanceReconciliationRepository,
@@ -16,7 +17,7 @@ type AdminOverview = {
 	activeProjects: number;
 	highPriorityProjects: number;
 	upcomingEvents: number;
-	openShifts: number;
+	coveredShifts: number;
 	outstandingReconciliations: number;
 	financeSnapshotUpdatedAt: string;
 };
@@ -41,7 +42,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		};
 	}
 
-	const today = new Date().toISOString().slice(0, 10);
+	const today = newYorkDate();
 	const db = platform?.env.DB;
 	const lockboxCode =
 		layout.capabilities.canViewLockboxCode && platform?.env.LOCKBOX_CODE
@@ -111,7 +112,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 						.includes('high')
 				).length,
 				upcomingEvents: records.filter((record) => record.source === 'community').length,
-				openShifts: shifts.filter((shift) => !shift.isCovered).length,
+				coveredShifts: shifts.filter((shift) => shift.isCovered).length,
 				outstandingReconciliations: financeTasks.filter((task) => task.status === 'outstanding')
 					.length,
 				financeSnapshotUpdatedAt: financeSnapshot?.sourceUpdatedAt ?? ''
@@ -128,7 +129,6 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		isViewingAs: layout.isViewingAs,
 		dashboardDate: today,
 		lockboxCode,
-		initialAvailableShifts: shifts.filter((shift) => !shift.isCovered),
 		upcomingMemberShifts: shifts.filter((shift) => shift.memberId === layout.member.id).slice(0, 6),
 		upcomingProjects,
 		upcomingCoLabEvents,

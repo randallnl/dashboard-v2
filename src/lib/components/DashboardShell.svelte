@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SvelteDate } from 'svelte/reactivity';
 	import CalendarCampaignModeration from '$lib/components/CalendarCampaignModeration.svelte';
 	import AdminActivityFeed from '$lib/components/AdminActivityFeed.svelte';
 	import CoLabHub from '$lib/components/CoLabHub.svelte';
@@ -28,7 +29,6 @@
 		isViewingAs,
 		dashboardDate,
 		lockboxCode,
-		initialAvailableShifts,
 		upcomingMemberShifts,
 		upcomingProjects,
 		upcomingCoLabEvents,
@@ -43,7 +43,6 @@
 		isViewingAs: boolean;
 		dashboardDate: string;
 		lockboxCode: string;
-		initialAvailableShifts: Shift[];
 		upcomingMemberShifts: Shift[];
 		upcomingProjects: UpcomingProjectAssignment[];
 		upcomingCoLabEvents: ProjectEventRecord[];
@@ -51,7 +50,7 @@
 			activeProjects: number;
 			highPriorityProjects: number;
 			upcomingEvents: number;
-			openShifts: number;
+			coveredShifts: number;
 			outstandingReconciliations: number;
 			financeSnapshotUpdatedAt: string;
 		} | null;
@@ -72,10 +71,7 @@
 	);
 	const websiteUrl = $derived(safeExternalUrl(member.website));
 	const creativeGroundUrl = $derived(safeExternalUrl(member.creativeGroundUrl));
-	const colabScheduleHref = `${resolve('/')}?view=colab&tab=schedule`;
-	const colabResourcesHref = `${resolve('/')}?view=colab&tab=resources`;
-	const colabDocumentsHref = `${resolve('/')}?view=colab&tab=documents`;
-	type OverviewItem = { title: string; date: string; kind: 'shift' | 'project'; href: string };
+	type OverviewItem = { title: string; date: string; kind: 'shift' | 'project'; source?: string; id?: string };
 	const overviewItems = $derived.by<OverviewItem[]>(() =>
 		[
 			...upcomingMemberShifts
@@ -83,8 +79,7 @@
 				.map((shift) => ({
 					title: shift.title,
 					date: shift.dateValue,
-					kind: 'shift' as const,
-					href: colabScheduleHref
+					kind: 'shift' as const
 				})),
 			...upcomingProjects
 				.filter((assignment) => Boolean(assignment.record.dateValue))
@@ -92,7 +87,8 @@
 					title: assignment.record.title,
 					date: assignment.record.dateValue,
 					kind: 'project' as const,
-					href: `/items/${assignment.record.source}/${assignment.record.id}`
+					source: assignment.record.source,
+					id: assignment.record.id
 				}))
 		].sort((first, second) => first.date.localeCompare(second.date))
 	);
@@ -132,7 +128,7 @@
 	}
 
 	function dateLabel(value: string): string {
-		const parsed = new Date(`${value}T12:00:00Z`);
+		const parsed = new SvelteDate(`${value}T12:00:00Z`);
 		return Number.isNaN(parsed.getTime())
 			? value
 			: new Intl.DateTimeFormat('en-US', {
@@ -144,7 +140,7 @@
 	}
 
 	function addDays(value: string, days: number): string {
-		const parsed = new Date(`${value}T12:00:00Z`);
+		const parsed = new SvelteDate(`${value}T12:00:00Z`);
 		if (Number.isNaN(parsed.getTime())) return value;
 		parsed.setUTCDate(parsed.getUTCDate() + days);
 		return parsed.toISOString().slice(0, 10);
@@ -240,25 +236,25 @@
 						{#if nextItem}
 							<span class="overview-focus-date">{dateLabel(nextItem.date)}</span>
 							<h3>{nextItem.title}</h3>
-							<a href={nextItem.href}>Open {nextItem.kind === 'shift' ? 'schedule' : 'project'} →</a>
+							<a href={nextItem.source && nextItem.id ? resolve('/items/[source]/[id]', {source:nextItem.source,id:nextItem.id}) : resolve('/?view=colab&tab=schedule')}>Open {nextItem.kind === 'shift' ? 'schedule' : 'project'} →</a>
 						{:else}
 							<h3>Your calendar is clear</h3>
 							<p>See the schedule for upcoming ways to connect.</p>
-							<a href={colabScheduleHref}>Open schedule →</a>
+							<a href={resolve('/?view=colab&tab=schedule')}>Open schedule →</a>
 						{/if}
 					</article>
 					<article class="overview-focus-card">
 						<p class="eyebrow">Your commitments</p>
 						<strong>{thisWeekItems.length}</strong>
 						<h3>Commitments this week</h3>
-						<a href={colabScheduleHref}>See your schedule →</a>
+						<a href={resolve('/?view=colab&tab=schedule')}>See your schedule →</a>
 					</article>
 				</div>
 				<div class="overview-shortcuts" aria-label="CoLab shortcuts">
-					<a href={colabScheduleHref}>Schedule</a>
-					<a href={colabResourcesHref}>Resources &amp; tools</a>
-					<a href={colabDocumentsHref}>Documents</a>
-					{#if capabilities.canVote}<a href={colabResourcesHref}>Votes &amp; work-trade</a>{/if}
+					<a href={resolve('/?view=colab&tab=schedule')}>Schedule &amp; sign-ups</a>
+					<a href={resolve('/?view=colab&tab=resources')}>Resources &amp; tools</a>
+					<a href={resolve('/?view=colab&tab=documents')}>Documents</a>
+					{#if capabilities.canVote}<a href={resolve('/?view=colab&tab=resources')}>Votes &amp; work-trade</a>{/if}
 				</div>
 			</section>
 
@@ -277,9 +273,9 @@
 							<span>high-priority projects</span>
 							<small>{adminOverview.activeProjects} active projects total</small>
 						</a>
-						<a class="admin-operations-card" href={colabScheduleHref}>
-							<strong>{adminOverview.openShifts}</strong>
-							<span>open future shifts</span>
+						<a class="admin-operations-card" href={resolve('/?view=colab&tab=schedule')}>
+							<strong>{adminOverview.coveredShifts}</strong>
+							<span>upcoming staffed shifts</span>
 							<small>{adminOverview.upcomingEvents} upcoming community events</small>
 						</a>
 						<a class="admin-operations-card" href={resolve('/operations')}>
@@ -313,7 +309,6 @@
 				{lockboxCode}
 				{websiteUrl}
 				{creativeGroundUrl}
-				{initialAvailableShifts}
 				{upcomingCoLabEvents}
 			/>
 		{/if}

@@ -26,7 +26,7 @@ export async function sendShiftSwitchEmail(
 	};
 	const actions = {
 		requested: 'Please open the dashboard to accept or decline this request.',
-		accepted: 'The shift has been updated in Monday and is now assigned to the replacement.',
+		accepted: 'The shift is now assigned to the replacement.',
 		declined: 'The shift remains assigned to the original member.',
 		reminder: 'This request is still pending. Please accept or decline it before the shift.'
 	};

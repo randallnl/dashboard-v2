@@ -10,7 +10,10 @@
 	import ShiftPanel from '$lib/components/ShiftPanel.svelte';
 	import VotePanel from '$lib/components/VotePanel.svelte';
 	import WorkTradePanel from '$lib/components/WorkTradePanel.svelte';
-	import type { MemberCapabilities, ProjectEventRecord, Shift } from '$lib/types/domain';
+	import type { MemberCapabilities, ProjectEventRecord } from '$lib/types/domain';
+
+	let calendar = $state<CalendarPanel>();
+	let picker = $state<ShiftPanel>();
 
 	type CoLabSubpage = 'schedule' | 'resources' | 'documents' | 'retail' | 'inventory' | 'activity';
 
@@ -21,7 +24,6 @@
 		lockboxCode,
 		websiteUrl,
 		creativeGroundUrl,
-		initialAvailableShifts,
 		coLabActivity,
 		upcomingCoLabEvents
 	}: {
@@ -31,7 +33,6 @@
 		lockboxCode: string;
 		websiteUrl: string;
 		creativeGroundUrl: string;
-		initialAvailableShifts: Shift[];
 		coLabActivity: import('$lib/types/domain').CoLabActivity[];
 		upcomingCoLabEvents: ProjectEventRecord[];
 	} = $props();
@@ -90,17 +91,20 @@
 				<CoLabUpcomingEventsRail events={upcomingCoLabEvents} />
 			{/if}
 			<div class="colab-hub-content colab-schedule-content">
-				{#if capabilities.canViewCalendar}
-					<CalendarPanel
-						isAdmin={viewerCapabilities.isAdmin && !isViewingAs}
-						readOnly={isViewingAs}
-					/>
-				{/if}
 				{#if capabilities.canViewShifts}
 					<ShiftPanel
+						bind:this={picker}
+						readOnly={isViewingAs}
+						onChange={() => calendar?.load()}
+						onMonth={(month) => calendar?.selectMonth(month)}
+					/>
+				{/if}
+				{#if capabilities.canViewCalendar}
+					<CalendarPanel bind:this={calendar}
 						isAdmin={viewerCapabilities.isAdmin && !isViewingAs}
 						readOnly={isViewingAs}
-						{initialAvailableShifts}
+						onReassign={() => picker?.refresh()}
+						onMonth={(month) => picker?.followCalendar(month)}
 					/>
 				{/if}
 				{#if !capabilities.canViewCalendar && !capabilities.canViewShifts}

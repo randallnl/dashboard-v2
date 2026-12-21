@@ -1,3 +1,4 @@
+import { bookOptionalShift, upcoming } from '$lib/server/shifts/monthly';
 import { loadMemberContext, requireWritableMemberView } from '$lib/server/auth/member-context';
 import { ShiftRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
@@ -33,11 +34,17 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	}
 
 	const repository = new ShiftRepository(env!.DB);
+	if (shiftId.startsWith('optional-')) {
+		if (!(await bookOptionalShift(env!.DB, shiftId, context.viewer)))
+			error(409, 'This date is no longer available. Choose another shift.');
+		return json({ ok: true });
+	}
 	const cached = await repository.findById(shiftId);
 	if (!cached) {
 		error(404, 'Shift not found. Ask an admin to synchronize shifts.');
 	}
 
+	if (!upcoming(cached.dateValue, new Date())) error(409, 'This shift has already started.');
 	const person = shiftPersonValue(context.viewer);
 	const reservedAt = new Date().toISOString();
 	const reserved = await repository.claimIfOpen(shiftId, context.viewer.id, person, reservedAt);

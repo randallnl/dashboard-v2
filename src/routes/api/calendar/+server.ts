@@ -83,17 +83,17 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 	);
 
 	const events: CalendarEvent[] = [
-		...(context.capabilities.canViewShifts ? shifts : []).map((shift) => ({
+		...(context.capabilities.canViewShifts ? shifts.filter(shift=>shift.isCovered) : []).map((shift) => ({
 			id: shift.id,
 			source: 'shift' as const,
 			title: shift.title,
 			startDate: shift.dateValue,
 			endDate: shift.dateValue,
-			status: shift.isCovered ? 'Covered' : 'Open',
+			status: 'Covered',
 			location: 'CoLab',
 			details: `${shift.timeLabel}${shift.coveredBy ? ` · ${coveredByLabel(shift.coveredBy)}` : ''}`,
 			url: '',
-			canVolunteer: !shift.isCovered,
+			canVolunteer: false,
 			isVolunteering: false,
 			isMine: shift.memberId === context.member.id,
 			isDeadline: false,

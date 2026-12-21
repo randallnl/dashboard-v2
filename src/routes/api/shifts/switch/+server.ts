@@ -1,3 +1,4 @@
+import { changeOptionalHost, upcoming } from '$lib/server/shifts/monthly';
 import { loadMemberContext, requireWritableMemberView } from '$lib/server/auth/member-context';
 import { MemberRepository, ShiftRepository, ShiftSwitchRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
@@ -69,8 +70,15 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		respondedAt: release ? now : '',
 		lastRemindedAt: ''
 	};
-	const directory = new ShiftDirectory(new MondayClient(await mondayToken(env.MONDAY_API_TOKEN)));
+	if (shift.boardId === 'optional') {
+		if (!upcoming(shift.dateValue, new Date())) error(409, 'This shift has already started.');
+		if (release) {
+			if (!(await changeOptionalHost(env.DB, shift, null))) error(409, 'This shift has changed.');
+			return json({ message: 'Your shift was released. The date is available again.' });
+		}
+	}
 	if (release) {
+		const directory = new ShiftDirectory(new MondayClient(await mondayToken(env.MONDAY_API_TOKEN)));
 		await directory.release(shift);
 		await shifts.upsert({
 			...shift,
@@ -127,7 +135,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		mondayConfirmed: false,
 		notificationSent,
 		message: notificationSent
-			? `Request sent to ${replacement.preferredName}. Monday will update after they accept.`
+			? `Request sent to ${replacement.preferredName}. The schedule will update after they accept.`
 			: `Request saved for ${replacement.preferredName}, but the email notification could not be delivered.`
 	});
 };
@@ -174,19 +182,26 @@ export const PATCH: RequestHandler = async ({ request, locals, platform }) => {
 	if (!shift || shift.memberId !== switchRequest.requesterMemberId) {
 		error(409, 'The shift assignment changed before this request was accepted.');
 	}
-	const directory = new ShiftDirectory(new MondayClient(await mondayToken(env.MONDAY_API_TOKEN)));
-	const person = shiftPersonValue(context.member);
-	await directory.cover(shift, context.member.id, person);
-	await shifts.upsert({
-		...shift,
-		memberId: context.member.id,
-		person,
-		coveredBy: coveredByLabel(context.member.preferredName),
-		coverageStatus: 'Covered',
-		isCovered: true,
-		syncedAt: now
-	});
-	await switches.respond(requestId, context.member.id, 'accepted', now);
+	const optional = shift.boardId === 'optional';
+	if (optional) {
+		if (!context.capabilities.canViewShifts) error(403, 'Shift access is required.');
+		if (!(await changeOptionalHost(env.DB, shift, context.member, new Date(), requestId)))
+			error(409, 'This shift is no longer available.');
+	} else {
+		const directory = new ShiftDirectory(new MondayClient(await mondayToken(env.MONDAY_API_TOKEN)));
+		const person = shiftPersonValue(context.member);
+		await directory.cover(shift, context.member.id, person);
+		await shifts.upsert({
+			...shift,
+			memberId: context.member.id,
+			person,
+			coveredBy: coveredByLabel(context.member.preferredName),
+			coverageStatus: 'Covered',
+			isCovered: true,
+			syncedAt: now
+		});
+		await switches.respond(requestId, context.member.id, 'accepted', now);
+	}
 	const requester = await new MemberRepository(env.DB).findById(switchRequest.requesterMemberId);
 	if (requester?.email) {
 		const from = fromSettings(env);
@@ -201,7 +216,7 @@ export const PATCH: RequestHandler = async ({ request, locals, platform }) => {
 	}
 	return json({
 		request: { ...switchRequest, status: 'accepted', respondedAt: now },
-		mondayConfirmed: true,
-		message: 'Switch accepted and confirmed by Monday.'
+		mondayConfirmed: !optional,
+		message: 'Switch accepted. The schedule has been updated.'
 	});
 };
