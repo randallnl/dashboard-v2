@@ -4,6 +4,7 @@
 	import DocumentLibrary from '$lib/components/DocumentLibrary.svelte';
 	import FinanceReconciliationPanel from '$lib/components/FinanceReconciliationPanel.svelte';
 	import FinanceReportSnapshot from '$lib/components/FinanceReportSnapshot.svelte';
+	import GrantWorkspace from '$lib/components/GrantWorkspace.svelte';
 	import GovernanceWorkspace from '$lib/components/GovernanceWorkspace.svelte';
 	import ShopifyMarketSalesPanel from '$lib/components/ShopifyMarketSalesPanel.svelte';
 	import MemberPortalNavigation from '$lib/components/MemberPortalNavigation.svelte';
@@ -12,6 +13,7 @@
 	let { data }: { data: PageData } = $props();
 	const activeTab = $derived(page.url.searchParams.get('tab') ?? 'finance');
 	const documentsActive = $derived(activeTab === 'documents');
+	const grantsActive = $derived(activeTab === 'grants');
 	const governanceActive = $derived(activeTab === 'governance');
 </script>
 
@@ -58,6 +60,7 @@
 				aria-current={activeTab === 'finance' ? 'page' : undefined}
 				href={resolve('/operations')}>Finance</a
 			>
+			<a class:active={grantsActive} aria-current={grantsActive?'page':undefined} href={resolve('/operations?tab=grants')}>Grant applications</a>
 			<a
 				class:active={governanceActive}
 				aria-current={governanceActive ? 'page' : undefined}
@@ -70,7 +73,9 @@
 			>
 		</nav>
 
-		{#if documentsActive}
+		{#if grantsActive}
+			<GrantWorkspace grants={data.grants} today={data.grantToday}/>
+		{:else if documentsActive}
 			<DocumentLibrary library="operations" title="Operations documents" />
 		{:else if governanceActive}
 			<GovernanceWorkspace

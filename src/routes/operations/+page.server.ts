@@ -1,3 +1,5 @@
+import { loadGrants, saveGrant } from '$lib/server/grants';
+import { newYorkDate } from '$lib/public/colab-updates';
 import { error } from '@sveltejs/kit';
 import { OPERATIONS_DOCUMENT_ROOT } from '$lib/drive-libraries';
 import { DriveDocumentRepository, ProjectEventRepository } from '$lib/server/db';
@@ -74,7 +76,11 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		capabilities: layout.capabilities,
 		viewerCapabilities: layout.viewerCapabilities,
 		dashboardDate: today,
+		grants: url.searchParams.get('tab') === 'grants' && db ? await loadGrants(db) : [],
+		grantToday: newYorkDate(),
 		governanceMeetings,
 		governanceDocuments
 	};
 };
+
+export const actions = { saveGrant };
