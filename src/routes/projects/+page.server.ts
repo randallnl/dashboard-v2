@@ -1,14 +1,8 @@
+import { isCompletedProject } from '$lib/project-status';
 import { listOpportunities, taskSignup } from '$lib/server/volunteer-tasks';
 import { error } from '@sveltejs/kit';
 import { ProjectEventRepository } from '$lib/server/db';
 import type { PageServerLoad } from './$types';
-
-const COMPLETED_PRIORITY_STATUSES = new Set([
-	'complete',
-	'completed',
-	'completed project',
-	'completed event'
-]);
 
 export const load: PageServerLoad = async ({ parent, platform }) => {
 	const layout = await parent();
@@ -30,11 +24,10 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 	);
 	const highPriorityProjects = records.filter((record) => {
 		const priority = record.record.priority;
-		const status = record.status.trim().toLocaleLowerCase('en-US');
 		return (
 			typeof priority === 'string' &&
 			['high', 'high priority'].includes(priority.trim().toLocaleLowerCase('en-US')) &&
-			!COMPLETED_PRIORITY_STATUSES.has(status)
+			!isCompletedProject(record.status)
 		);
 	});
 

@@ -1,3 +1,4 @@
+import { isCompletedProject } from '$lib/project-status';
 import {newYorkDate} from '$lib/public/colab-updates';
 import {isVolunteerMember} from '$lib/auth/capabilities';
 import {
@@ -21,10 +22,6 @@ type AdminOverview = {
 	outstandingReconciliations: number;
 	financeSnapshotUpdatedAt: string;
 };
-
-function isCompletedStatus(status: string): boolean {
-	return /^(?:complete|completed|done|cancelled)$/iu.test(status.trim());
-}
 
 export const load: PageServerLoad = async ({ parent, platform, url }) => {
 	const authStatus = url.searchParams.get('auth');
@@ -102,7 +99,10 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 			]);
 			adminActivity = recentActivity;
 			const activeProjects = allRecords.filter(
-				(record) => record.source === 'project' && !isCompletedStatus(record.status)
+				(record) =>
+					record.source === 'project' &&
+					!isCompletedProject(record.status) &&
+					record.status.trim().toLowerCase() !== 'cancelled'
 			);
 			adminOverview = {
 				activeProjects: activeProjects.length,

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isCompletedProject } from '$lib/project-status';
 	import { resolve } from '$app/paths';
 	import type { ProjectEventRecord } from '$lib/types/domain';
 	import { SvelteDate, SvelteSet } from 'svelte/reactivity';
@@ -83,7 +84,7 @@
 		const normalized = status.trim().toLocaleLowerCase('en-US');
 		if (normalized === 'ongoing') return 'ongoing';
 		if (normalized.includes('working') || normalized.includes('progress')) return 'in-progress';
-		if (normalized.includes('complete')) return 'complete';
+		if (isCompletedProject(normalized)) return 'complete';
 		if (normalized.includes('hold') || normalized.includes('cancel')) return 'paused';
 		return 'planned';
 	}
