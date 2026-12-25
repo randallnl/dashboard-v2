@@ -917,9 +917,9 @@
 
 	<div
 		class="project-detail-rails"
-		class:without-project-tools={!data.showProjectTools}
+		class:without-project-tools={!data.showProjectTools && !data.submissionGroups.length}
 	>
-		{#if data.showProjectTools}
+		{#if data.showProjectTools || data.submissionGroups.length}
 			<aside class="project-detail-rail project-detail-tools" aria-label="Project tools">
 				{#if data.projectEmailForwarding}
 					<section
@@ -965,12 +965,13 @@
 							</div>
 						{:else}
 							{#each data.submissionGroups as group (group.id)}
-								<p>{group.title}</p>
+								<a href={resolve(`/projects?tab=submissions&group=${encodeURIComponent(group.id)}`)}>View {group.title} →</a>
 							{/each}
-							<small>Project managers can review applications.</small>
+							<small>View only</small>
 						{/if}
 					</section>
 				{/if}
+				{#if data.showProjectTools}
 				<section class="project-drive-workspace" aria-labelledby="project-drive-workspace-title">
 					<div>
 						<p class="eyebrow">Google Drive workspace</p>
@@ -1018,6 +1019,7 @@
 							{projectFileMessage}
 						</p>{/if}
 				</section>
+				{/if}
 			</aside>
 		{/if}
 
@@ -1962,6 +1964,9 @@
 									{savingAttendee ? 'Adding…' : 'Add person'}
 								</button>
 							</div>{/if}
+							{#if data.isAdmin && data.record.source === 'project' && data.submissionGroups.length}
+							<small>Assign the Volunteer role to grant read-only access to submissions. Add existing volunteers again once to confirm their assignment.</small>
+						{/if}
 						{#if attendeeMessage}<p role="status">{attendeeMessage}</p>{/if}
 					</section>
 				{/if}

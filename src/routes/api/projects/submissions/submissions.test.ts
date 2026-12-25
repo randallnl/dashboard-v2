@@ -94,6 +94,40 @@ describe('project submission review', () => {
 			expect(monday).not.toHaveBeenCalled();
 		}
 	});
+	it('limits the group picker to assigned projects without reading the board', async () => {
+		const { all, bind, event, monday } = setup(false, false, '');
+		const groups = [{ id: 'zine', title: 'Zine', projectId: '42' }];
+		all.mockResolvedValueOnce({ results: groups });
+		expect(await (await GET(event())).json()).toEqual({ groups, decisions: [] });
+		expect(bind).toHaveBeenCalledWith('99', '');
+		expect(monday).not.toHaveBeenCalled();
+	});
+	it('returns linked submission files without manager notes or Monday links', async () => {
+		const { all, event, monday } = setup(false);
+		all.mockResolvedValueOnce({ results: [{ id: 'zine' }] });
+		monday.mockResolvedValueOnce({ items: [item] });
+		expect(await (await GET(event())).json()).toMatchObject({
+			submission: { name: 'Artist', samples: [{ name: 'print' }], mondayUrl: '' },
+			history: []
+		});
+		expect(all).toHaveBeenCalledOnce();
+	});
+	it('blocks requests for other groups before reading Monday', async () => {
+		const { all, event, monday } = setup(false);
+		all.mockResolvedValueOnce({ results: [{ id: 'market' }] });
+		await expect(GET(event())).rejects.toMatchObject({ status: 403 });
+		expect(monday).not.toHaveBeenCalled();
+	});
+	it.each(['note', 'decision', 'link'])('denies assigned readers the %s action', async (kind) => {
+		const { all, event, monday } = setup(
+			false,
+			false,
+			kind === 'link' ? 'group=zine' : 'group=zine&item=12'
+		);
+		all.mockResolvedValueOnce({ results: [{ id: 'zine' }] });
+		await expect(POST(event({ kind }))).rejects.toMatchObject({ status: 403 });
+		expect(monday).not.toHaveBeenCalled();
+	});
 	it('returns active Monday labels for managers', async () => {
 		const { monday, event } = setup(true, false, '');
 		monday.mockResolvedValueOnce(board);

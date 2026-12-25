@@ -13,10 +13,12 @@
 	} from '$lib/submissions';
 	type LinkedGroup = SubmissionGroup & { projectId: string };
 	let {
+		readOnly = false,
 		projects,
 		initialGroup,
 		initialProject
 	}: {
+		readOnly?: boolean;
 		projects: { id: string; title: string; dateValue: string }[];
 		initialGroup: string;
 		initialProject: string;
@@ -256,8 +258,10 @@
 
 <section class="review">
 	<div class="bar">
-		<h2>Submission review</h2>
-		<button disabled={busy} onclick={loadBoard}>Refresh board</button>
+		<h2>{readOnly ? 'Submissions · View only' : 'Submission review'}</h2>
+		<button disabled={busy} onclick={loadBoard}
+			>{readOnly ? 'Refresh submissions' : 'Refresh board'}</button
+		>
 	</div>
 	<div class="filters">
 		<label
@@ -268,7 +272,7 @@
 			>
 				<option value="">Choose a group</option>
 				{#each groups as g (g.id)}<option value={g.id}
-						>{g.title}{g.projectId ? ' · Linked' : ''}</option
+						>{g.title}{!readOnly && g.projectId ? ' · Linked' : ''}</option
 					>{/each}</select
 			></label
 		>
@@ -302,26 +306,26 @@
 						>{currentGroup.projectId ? 'Linked project unavailable' : 'No project linked'}</small
 					>{/if}
 			</div>
-			<div class="actions">
-				<select aria-label="Workspace project" disabled={busy} bind:value={projectId}>
-					<option value="">Choose a workspace project</option>
-					{#each options as project (project.id)}
-						<option value={project.id}
-							>{project.title} · {project.dateValue || '#' + project.id}</option
-						>
-					{/each}
-				</select>
-				<button
-					class="primary"
-					disabled={busy || !projectId || projectId === currentGroup.projectId}
-					onclick={() => saveLink(projectId)}
-					>{currentGroup.projectId ? 'Change project' : 'Link project'}</button
-				>
-				{#if currentGroup.projectId}<button disabled={busy} onclick={() => saveLink('')}
-						>Unlink</button
-					>{/if}
-			</div>
-			{#if linkMessage}<small role="status">{linkMessage}</small>{/if}
+			{#if !readOnly}<div class="actions">
+					<select aria-label="Workspace project" disabled={busy} bind:value={projectId}>
+						<option value="">Choose a workspace project</option>
+						{#each options as project (project.id)}
+							<option value={project.id}
+								>{project.title} · {project.dateValue || '#' + project.id}</option
+							>
+						{/each}
+					</select>
+					<button
+						class="primary"
+						disabled={busy || !projectId || projectId === currentGroup.projectId}
+						onclick={() => saveLink(projectId)}
+						>{currentGroup.projectId ? 'Change project' : 'Link project'}</button
+					>
+					{#if currentGroup.projectId}<button disabled={busy} onclick={() => saveLink('')}
+							>Unlink</button
+						>{/if}
+				</div>
+			{/if}{#if linkMessage}<small role="status">{linkMessage}</small>{/if}
 			{#if linkError}<p role="alert">{linkError}</p>{/if}
 		</div>
 	{:else if preferred && !loading}<p>
@@ -331,7 +335,7 @@
 	{#if loading}<p role="status">Loading {group ? 'submissions' : 'project groups'}…</p>
 	{:else if loaded && !group && !problem && !preferred}<p>
 			{groups.length
-				? 'Choose a Monday group to start reviewing submissions.'
+				? 'Choose a group to view submissions.'
 				: 'No groups found on the submissions board.'}
 		</p>
 	{:else if group}
@@ -376,8 +380,10 @@
 					</div>
 					{#if index === -1}<small>This submission is outside the current filter.</small>{/if}
 					<div class="actions links">
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-						<a target="_blank" rel="noreferrer" href={item.mondayUrl}>Open in Monday ↗</a>
+						{#if !readOnly}
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+							<a target="_blank" rel="noreferrer" href={item.mondayUrl}>Open in Monday ↗</a>
+						{/if}
 						{#each [['Website', item.website], ['Social media', item.social]] as [label, value] (label)}
 							{#if submissionUrl(value)}
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
@@ -407,53 +413,53 @@
 							<p>{item.identity || 'No response'}</p>
 						</details>
 					{/key}
-					<div class="tools">
-						<label
-							>Review note<textarea
-								rows="3"
-								maxlength="6000"
-								placeholder="Shared with project managers in this dashboard"
-								disabled={saving}
-								value={drafts[selected] ?? ''}
-								oninput={(e) => (drafts[selected] = e.currentTarget.value)}></textarea></label
-						>
-						<button disabled={saving || !drafts[selected]?.trim()} onclick={() => save('note')}
-							>Save note</button
-						>
-						<div class="decision">
+					{#if !readOnly}<div class="tools">
 							<label
-								>Decision<select bind:value={choice} disabled={saving}>
-									<option value={undefined}>Choose Monday status</option>
-									{#each decisions as d (d.id)}<option
-											value={d.id}
-											disabled={d.label.trim() === item.status}>{d.label}</option
-										>{/each}
-								</select></label
+								>Review note<textarea
+									rows="3"
+									maxlength="6000"
+									placeholder="Shared with project managers in this dashboard"
+									disabled={saving}
+									value={drafts[selected] ?? ''}
+									oninput={(e) => (drafts[selected] = e.currentTarget.value)}></textarea></label
 							>
-							<button
-								class="primary"
-								onclick={() => save('decision')}
-								disabled={!chosen || saving || chosen.label.trim() === item.status}
-								>Save to Monday</button
+							<button disabled={saving || !drafts[selected]?.trim()} onclick={() => save('note')}
+								>Save note</button
 							>
+							<div class="decision">
+								<label
+									>Decision<select bind:value={choice} disabled={saving}>
+										<option value={undefined}>Choose Monday status</option>
+										{#each decisions as d (d.id)}<option
+												value={d.id}
+												disabled={d.label.trim() === item.status}>{d.label}</option
+											>{/each}
+									</select></label
+								>
+								<button
+									class="primary"
+									onclick={() => save('decision')}
+									disabled={!chosen || saving || chosen.label.trim() === item.status}
+									>Save to Monday</button
+								>
+							</div>
+							{#if !decisions.length}<p>
+									No decision labels available. Check the Monday status column.
+								</p>{/if}
+							{#if feedback}<p role="status">{feedback}</p>{/if}
+							{#if problem}<p role="alert">{problem}</p>{/if}
 						</div>
-						{#if !decisions.length}<p>
-								No decision labels available. Check the Monday status column.
-							</p>{/if}
-						{#if feedback}<p role="status">{feedback}</p>{/if}
-						{#if problem}<p role="alert">{problem}</p>{/if}
-					</div>
-					<h4>Review history</h4>
-					{#each review.history as entry (entry)}
-						<div class="entry">
-							<small
-								>{entry.reviewer_name} · {entry.kind === 'decision' ? 'Decision' : 'Note'} · {new Date(
-									entry.created_at
-								).toLocaleString()}</small
-							>
-							<p>{entry.body}</p>
-						</div>
-					{:else}<small>No dashboard reviews yet.</small>{/each}
+						<h4>Review history</h4>
+						{#each review.history as entry (entry)}
+							<div class="entry">
+								<small
+									>{entry.reviewer_name} · {entry.kind === 'decision' ? 'Decision' : 'Note'} · {new Date(
+										entry.created_at
+									).toLocaleString()}</small
+								>
+								<p>{entry.body}</p>
+							</div>
+						{:else}<small>No dashboard reviews yet.</small>{/each}{/if}
 				</article>
 			{/if}
 		</div>

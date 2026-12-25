@@ -67,3 +67,24 @@ export async function canUseProjectTools(
 		.first();
 	return !!volunteer;
 }
+
+// Unlike project visibility, access to applications requires an explicit assignment.
+export async function assignedSubmissionGroups(db: D1Database, memberId: string, projectId = '') {
+	const rows = await db
+		.prepare(
+			`
+ SELECT l.group_id AS id,l.group_title AS title,l.project_id AS projectId
+ FROM submission_project_links l
+ JOIN project_event_records p ON p.id=l.project_id AND p.source='project'
+ WHERE (?2='' OR l.project_id=?2) AND l.project_id IN (
+ SELECT event_id FROM project_event_hosts WHERE source='project' AND member_id=?1
+ UNION
+ SELECT event_id FROM event_volunteer_signups WHERE source='project' AND member_id=?1
+ AND status='Signed up' AND confirmed_assignment=1
+ )
+ ORDER BY l.group_title COLLATE NOCASE`
+		)
+		.bind(memberId, projectId)
+		.all<{ id: string; title: string; projectId: string }>();
+	return rows.results;
+}

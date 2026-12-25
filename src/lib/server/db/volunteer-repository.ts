@@ -31,11 +31,17 @@ export class VolunteerRepository {
 	): Promise<void> {
 		await this.db
 			.prepare(
-				`INSERT INTO event_volunteer_signups (source, event_id, member_id, status)
-				 VALUES (?1, ?2, ?3, ?4)
-				 ON CONFLICT(source, event_id, member_id) DO UPDATE SET status = excluded.status`
+				`INSERT INTO event_volunteer_signups (source, event_id, member_id, status, confirmed_assignment)
+				 VALUES (?1, ?2, ?3, ?4, ?5)
+				 ON CONFLICT(source, event_id, member_id) DO UPDATE SET status = excluded.status, confirmed_assignment = excluded.confirmed_assignment`
 			)
-			.bind(source, eventId, memberId, isVolunteer ? 'Signed up' : 'Attendee')
+			.bind(
+				source,
+				eventId,
+				memberId,
+				isVolunteer ? 'Signed up' : 'Attendee',
+				source === 'project' && isVolunteer ? 1 : 0
+			)
 			.run();
 	}
 

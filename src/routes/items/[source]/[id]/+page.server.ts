@@ -12,7 +12,11 @@ import {
 } from '$lib/server/db';
 import { attendeeEmails } from '$lib/server/monday/events';
 import type { ProjectEventSource } from '$lib/types/domain';
-import { canUseProjectTools, canViewProject } from '$lib/server/project-access';
+import {
+	assignedSubmissionGroups,
+	canUseProjectTools,
+	canViewProject
+} from '$lib/server/project-access';
 import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -114,7 +118,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		projectDriveFolder,
 		projectDriveFiles
 	] = await Promise.all([
-		showProjectTools
+		source === 'project' && canEdit
 			? db
 					.prepare(
 						'SELECT group_id AS id,group_title AS title FROM submission_project_links WHERE project_id=? ORDER BY group_title COLLATE NOCASE'
@@ -122,7 +126,11 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 					.bind(record.id)
 					.all<{ id: string; title: string }>()
 					.then((r) => r.results)
-			: [],
+			: source === 'project' &&
+				  !layout.isViewingAs &&
+				  (showProjectTools || host?.memberId === layout.member.id)
+				? assignedSubmissionGroups(db, layout.member.id, record.id)
+				: [],
 		host?.memberId ? memberRepository.findById(host.memberId) : Promise.resolve(null),
 		memberRepository.search('', 100),
 		new CommentRepository(db).list(record.source, record.id),

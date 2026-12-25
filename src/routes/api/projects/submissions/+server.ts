@@ -1,3 +1,4 @@
+import { assignedSubmissionGroups } from '$lib/server/project-access';
 import { error, json, isHttpError } from '@sveltejs/kit';
 import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
@@ -6,18 +7,22 @@ import type { ReviewEntry } from '$lib/submissions';
 import type { RequestHandler, RequestEvent } from './$types';
 
 const reply = (data: unknown) => json(data, { headers: { 'cache-control': 'private, no-store' } });
-async function access({ locals, platform, url }: RequestEvent) {
+async function access({ locals, platform, url }: RequestEvent, write = false) {
 	const env = platform!.env;
 	const context = await loadMemberContext({ session: locals.session, env });
-	requireProjectManager(context);
+	const manager = context.viewerCapabilities.canManageProjects;
+	if (write || context.isViewingAs) requireProjectManager(context);
 	const group = url.searchParams.get('group') || '';
 	const id = url.searchParams.get('item') || '';
 	if (group.length > 200 || (id && (!group || !/^\d{1,30}$/.test(id))))
 		error(400, 'Invalid submission selection.');
+	const allowed = manager ? null : await assignedSubmissionGroups(env.DB, context.viewer.id);
+	if (allowed && (!allowed.length || (group && !allowed.some((g) => g.id === group))))
+		error(403, 'An assignment on the linked project is required.');
 	const directory = new SubmissionDirectory(
 		new MondayClient(await mondayToken(env.MONDAY_API_TOKEN))
 	);
-	return { db: env.DB, reviewer: context.viewer, directory, group, id };
+	return { allowed, db: env.DB, reviewer: context.viewer, directory, group, id };
 }
 function handleFailure(cause: unknown): never {
 	if (isHttpError(cause)) throw cause;
@@ -28,9 +33,10 @@ function handleFailure(cause: unknown): never {
 }
 
 export const GET: RequestHandler = async (event) => {
-	const { db, directory, group, id } = await access(event);
+	const { allowed, db, directory, group, id } = await access(event);
 	try {
 		if (!group) {
+			if (allowed) return reply({ groups: allowed, decisions: [] });
 			const [board, links] = await Promise.all([
 				directory.groups(),
 				db
@@ -45,6 +51,7 @@ export const GET: RequestHandler = async (event) => {
 		}
 		if (!id) return reply({ items: await directory.list(group) });
 		const submission = await directory.read(group, id);
+		if (allowed) return reply({ submission: { ...submission, mondayUrl: '' }, history: [] });
 		const history = await db
 			.prepare(
 				'SELECT reviewer_name,kind,body,created_at FROM submission_reviews WHERE item_id=? ORDER BY created_at DESC'
@@ -57,7 +64,7 @@ export const GET: RequestHandler = async (event) => {
 	}
 };
 export const POST: RequestHandler = async (event) => {
-	const { db, reviewer, directory, group, id } = await access(event);
+	const { db, reviewer, directory, group, id } = await access(event, true);
 	if (!group || !event.request.headers.get('content-type')?.startsWith('application/json'))
 		error(400, 'Select a submission.');
 	const input = (await event.request.json().catch(() => null)) as Record<string, unknown> | null;

@@ -23,11 +23,11 @@
 			? data.projects
 			: data.projects.filter((project) => !isCompletedProject(project.status))
 	);
-	const openReviews = untrack(() => page.url.searchParams.get('tab') === 'submissions');
+	const openReviews = $derived(page.url.searchParams.get('tab') === 'submissions');
 	let activeTab = $state<'projects' | 'calendar' | 'submissions'>(
-		openReviews ? 'submissions' : 'projects'
+		untrack(() => (openReviews ? 'submissions' : 'projects'))
 	);
-	let submissionsOpened = $state(openReviews);
+	let submissionsOpened = $state(untrack(() => openReviews));
 </script>
 
 <svelte:head>
@@ -60,7 +60,19 @@
 	</header>
 
 	<main class="projects-main" id="main-content">
-		{#if !data.manager}
+		{#if !data.manager && openReviews && !data.isViewingAs}
+			<section class="projects-primary-rail">
+				<a href={resolve('/projects')}>← My projects</a>
+				{#key page.url.search}
+					<SubmissionReview
+						readOnly
+						projects={data.assignments}
+						initialProject=""
+						initialGroup={page.url.searchParams.get('group') ?? ''}
+					/>
+				{/key}
+			</section>
+		{:else if !data.manager}
 			{#if data.assignments.length}
 				<section class="assigned" aria-labelledby="my-projects">
 					<div class="view-controls">
