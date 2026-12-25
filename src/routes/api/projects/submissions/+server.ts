@@ -1,0 +1,108 @@
+import { error, json, isHttpError } from '@sveltejs/kit';
+import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
+import { MondayClient, mondayToken } from '$lib/server/monday/client';
+import { SubmissionDirectory } from '$lib/server/monday/submissions';
+import type { ReviewEntry } from '$lib/submissions';
+import type { RequestHandler, RequestEvent } from './$types';
+
+const reply = (data: unknown) => json(data, { headers: { 'cache-control': 'private, no-store' } });
+async function access({ locals, platform, url }: RequestEvent) {
+	const env = platform!.env;
+	const context = await loadMemberContext({ session: locals.session, env });
+	requireProjectManager(context);
+	const group = url.searchParams.get('group') || '';
+	const id = url.searchParams.get('item') || '';
+	if (group.length > 200 || (id && (!group || !/^\d{1,30}$/.test(id))))
+		error(400, 'Invalid submission selection.');
+	const directory = new SubmissionDirectory(
+		new MondayClient(await mondayToken(env.MONDAY_API_TOKEN))
+	);
+	return { db: env.DB, reviewer: context.viewer, directory, group, id };
+}
+function handleFailure(cause: unknown): never {
+	if (isHttpError(cause)) throw cause;
+	error(
+		502,
+		'Could not confirm the operation. Refresh to check Monday and the review history before retrying.'
+	);
+}
+
+export const GET: RequestHandler = async (event) => {
+	const { db, directory, group, id } = await access(event);
+	try {
+		if (!group) return reply(await directory.groups());
+		if (!id) return reply({ items: await directory.list(group) });
+		const submission = await directory.read(group, id);
+		const history = await db
+			.prepare(
+				'SELECT reviewer_name,kind,body,created_at FROM submission_reviews WHERE item_id=? ORDER BY created_at DESC'
+			)
+			.bind(id)
+			.all<ReviewEntry>();
+		return reply({ submission, history: history.results });
+	} catch (cause) {
+		handleFailure(cause);
+	}
+};
+export const POST: RequestHandler = async (event) => {
+	const { db, reviewer, directory, group, id } = await access(event);
+	if (!id || !event.request.headers.get('content-type')?.startsWith('application/json'))
+		error(400, 'Select a submission.');
+	const input = (await event.request.json().catch(() => null)) as Record<string, unknown> | null;
+	if (!input) error(400, 'Invalid review.');
+	const kind = input.kind;
+	const note = typeof input.body === 'string' ? input.body.trim() : '';
+	if (kind === 'note') {
+		if (!note || note.length > 6000) error(400, 'Enter a review note of up to 6,000 characters.');
+	} else if (
+		kind !== 'decision' ||
+		typeof input.expected !== 'string' ||
+		typeof input.label !== 'string' ||
+		typeof input.labelId !== 'number'
+	)
+		error(400, 'Choose a Monday status.');
+	try {
+		const item = await directory.read(group, id);
+		const status =
+			kind === 'decision'
+				? await directory.decide(
+						item,
+						input.expected as string,
+						input.labelId as number,
+						input.label as string
+					)
+				: item.status;
+		const entry: ReviewEntry = {
+			kind,
+			reviewer_name: reviewer.preferredName || reviewer.id,
+			body: kind === 'note' ? note : (item.status || 'No status') + ' → ' + status,
+			created_at: new Date().toISOString()
+		};
+		try {
+			await db
+				.prepare(
+					'INSERT INTO submission_reviews(id,item_id,reviewer_id,reviewer_name,kind,body,created_at) VALUES(?,?,?,?,?,?,?)'
+				)
+				.bind(
+					crypto.randomUUID(),
+					id,
+					reviewer.id,
+					entry.reviewer_name,
+					kind,
+					entry.body,
+					entry.created_at
+				)
+				.run();
+		} catch {
+			error(
+				503,
+				kind === 'decision'
+					? 'Monday saved this status, but the dashboard could not save the history entry. Refresh to see the new status.'
+					: 'Could not save this note. Check review history before retrying.'
+			);
+		}
+		return reply({ entry, status });
+	} catch (cause) {
+		handleFailure(cause);
+	}
+};

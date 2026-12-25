@@ -467,7 +467,7 @@ describe('ProjectEventRepository', () => {
 			20
 		);
 
-		expect(mock.prepare).toHaveBeenCalledWith(expect.stringContaining('LIMIT ?7 OFFSET ?8'));
+		expect(mock.prepare).toHaveBeenCalledWith(expect.stringContaining('LIMIT ?8 OFFSET ?9'));
 		expect(mock.prepare).toHaveBeenCalledWith(expect.stringContaining('instr(lower'));
 		expect(mock.prepare).toHaveBeenCalledWith(
 			expect.stringContaining("CASE WHEN date_value >= date('now') THEN 0 ELSE 1 END")
@@ -479,9 +479,21 @@ describe('ProjectEventRepository', () => {
 			'2026-08-31',
 			'open studio',
 			1,
+			'[]',
 			20,
 			20
 		);
+	});
+
+	it('filters completed statuses before pagination and in the status summary', async () => {
+		const mock = createDatabaseMock();
+		await new ProjectEventRepository(mock.db).listPage({ source: 'project', hideCompleted: true });
+		const excluded = expect.stringContaining('"did not attend","no!"');
+		expect(mock.bind).toHaveBeenCalledWith('project', '', '', '', '', 0, excluded, 24, 0);
+		expect(mock.bind).toHaveBeenCalledWith('project', '', '', '', '', 0, excluded);
+		expect(
+			mock.prepare.mock.calls.filter(([sql]) => String(sql).includes('lower(trim(status)) NOT IN'))
+		).toHaveLength(3);
 	});
 
 	it('uses the requested safe project sort expression', async () => {

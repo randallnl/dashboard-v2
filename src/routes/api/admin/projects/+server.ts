@@ -45,6 +45,7 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 			fromDate,
 			throughDate,
 			includeAdminOnly: true,
+			hideCompleted: url.searchParams.get('hideCompleted') === '1',
 			sort: sortValue as ProjectEventSort
 		},
 		page

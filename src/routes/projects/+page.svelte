@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { isCompletedProject } from '$lib/project-status';
+	import SubmissionReview from '$lib/components/SubmissionReview.svelte';
 	import VolunteerOpportunities from '$lib/components/VolunteerOpportunities.svelte';
 	import { resolve } from '$app/paths';
 	import AdminProjectsPanel from '$lib/components/AdminProjectsPanel.svelte';
@@ -10,7 +12,14 @@
 	let { data }: { data: PageData } = $props();
 	const projectCreationFormUrl =
 		'https://forms.monday.com/forms/149614b6ad962b636bea5cb12b764e54?r=use1';
-	let activeTab = $state<'projects' | 'calendar'>('projects');
+	let showCompleted = $state(false);
+	const calendarProjects = $derived(
+		showCompleted
+			? data.projects
+			: data.projects.filter((project) => !isCompletedProject(project.status))
+	);
+	let activeTab = $state<'projects' | 'calendar' | 'submissions'>('projects');
+	let submissionsOpened = $state(false);
 </script>
 
 <svelte:head>
@@ -68,34 +77,59 @@
 						>
 					</section>
 
-					<div class="projects-view-tabs" role="tablist" aria-label="Projects workspace views">
-						<button
-							id="projects-tab"
-							type="button"
-							role="tab"
-							aria-controls="projects-panel"
-							aria-selected={activeTab === 'projects'}
-							class:active={activeTab === 'projects'}
-							onclick={() => (activeTab = 'projects')}>Projects</button
-						>
-						<button
-							id="project-calendar-tab"
-							type="button"
-							role="tab"
-							aria-controls="project-calendar-panel"
-							aria-selected={activeTab === 'calendar'}
-							class:active={activeTab === 'calendar'}
-							onclick={() => (activeTab = 'calendar')}>Calendar</button
-						>
-					</div>
+					<div class="view-controls">
+						<div class="projects-view-tabs" role="tablist" aria-label="Projects workspace views">
+							<button
+								id="projects-tab"
+								type="button"
+								role="tab"
+								aria-controls="projects-panel"
+								aria-selected={activeTab === 'projects'}
+								class:active={activeTab === 'projects'}
+								onclick={() => (activeTab = 'projects')}>Projects</button
+							>
+							<button
+								id="project-calendar-tab"
+								type="button"
+								role="tab"
+								aria-controls="project-calendar-panel"
+								aria-selected={activeTab === 'calendar'}
+								class:active={activeTab === 'calendar'}
+								onclick={() => (activeTab = 'calendar')}>Calendar</button
+							>
+							<button
+								id="submissions-tab"
+								type="button"
+								role="tab"
+								aria-controls="submissions-panel"
+								aria-selected={activeTab === 'submissions'}
+								class:active={activeTab === 'submissions'}
+								onclick={() => {
+									submissionsOpened = true;
+									activeTab = 'submissions';
+								}}>Submissions</button
+							>
+						</div>
 
+						{#if activeTab !== 'submissions'}<label
+								><input type="checkbox" bind:checked={showCompleted} /> Show completed projects</label
+							>{/if}
+					</div>
+					<div
+						role="tabpanel"
+						id="submissions-panel"
+						aria-labelledby="submissions-tab"
+						hidden={activeTab !== 'submissions'}
+					>
+						{#if submissionsOpened}<SubmissionReview />{/if}
+					</div>
 					<div
 						id="projects-panel"
 						role="tabpanel"
 						aria-labelledby="projects-tab"
 						hidden={activeTab !== 'projects'}
 					>
-						<AdminProjectsPanel showStatusSummary />
+						<AdminProjectsPanel showStatusSummary hideCompleted={!showCompleted} />
 					</div>
 					<div
 						id="project-calendar-panel"
@@ -103,7 +137,7 @@
 						aria-labelledby="project-calendar-tab"
 						hidden={activeTab !== 'calendar'}
 					>
-						<ProjectGantt projects={data.projects} />
+						<ProjectGantt projects={calendarProjects} />
 					</div>
 				</div>
 
@@ -112,3 +146,32 @@
 		{/if}
 	</main>
 </div>
+
+<style>
+	.view-controls {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.6rem;
+		margin-top: 1.15rem;
+	}
+	.view-controls .projects-view-tabs {
+		flex-wrap: wrap;
+		margin-top: 0;
+	}
+	.view-controls label {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		cursor: pointer;
+		font-size: 0.9rem;
+		font-weight: 650;
+		color: #194639;
+	}
+	.view-controls input {
+		accent-color: #194639;
+		width: 1rem;
+		height: 1rem;
+	}
+</style>

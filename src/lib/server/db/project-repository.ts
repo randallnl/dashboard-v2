@@ -1,3 +1,4 @@
+import { completedProjectStatuses } from '$lib/project-status';
 import { taskActivity } from './task-activity';
 import type { ProjectEventRecord, ProjectEventSource } from '$lib/types/domain';
 import { mapProjectEventRow } from './mappers';
@@ -167,7 +168,7 @@ export class ProjectEventRepository {
 	}
 
 	async listPage(
-		filters: ProjectEventFilters = {},
+		filters: ProjectEventFilters & { hideCompleted?: boolean } = {},
 		page = 1,
 		pageSize = 24
 	): Promise<ProjectEventPage> {
@@ -199,21 +200,32 @@ export class ProjectEventRepository {
 					   title ASC`
 		};
 		const sort = filters.sort ?? 'upcoming';
+		const excluded = JSON.stringify(filters.hideCompleted ? completedProjectStatuses : []);
+		const visibility = (parameter: number) =>
+			`(source <> 'project' OR lower(trim(status)) NOT IN (SELECT value FROM json_each(?${parameter})))`;
 		const where = `WHERE (?1 = '' OR source = ?1)
-				   AND (?2 = '' OR status = ?2)
+				   AND (?2 = '' OR trim(status) = ?2)
 				   AND (?3 = '' OR date_value >= ?3)
 				   AND (?4 = '' OR date_value <= ?4)
 				   AND (?5 = '' OR instr(lower(title || ' ' || owner || ' ' || location), ?5) > 0)
-				   AND (?6 = 1 OR admin_only = 0)`;
-		const bindings = [source, status, fromDate, throughDate, search, includeAdminOnly] as const;
+				   AND (?6 = 1 OR admin_only = 0) AND ${visibility(7)}`;
+		const bindings = [
+			source,
+			status,
+			fromDate,
+			throughDate,
+			search,
+			includeAdminOnly,
+			excluded
+		] as const;
 
-		const [recordsResult, countRow, statusResult, statusCountsResult] = await Promise.all([
+		const [recordsResult, countRow, statusCountsResult] = await Promise.all([
 			this.db
 				.prepare(
 					`SELECT * FROM project_event_records
 					 ${where}
 					 ORDER BY ${orderBy[sort]}
-					 LIMIT ?7 OFFSET ?8`
+					 LIMIT ?8 OFFSET ?9`
 				)
 				.bind(...bindings, safePageSize, offset)
 				.all<ProjectEventRecordRow>(),
@@ -223,22 +235,15 @@ export class ProjectEventRepository {
 				.first<{ total: number }>(),
 			this.db
 				.prepare(
-					`SELECT DISTINCT status FROM project_event_records
-					 WHERE status <> ''
-					 ORDER BY status ASC`
-				)
-				.all<{ status: string }>(),
-			this.db
-				.prepare(
 					`SELECT trim(status) AS status, COUNT(*) AS total
 					 FROM project_event_records
 					 WHERE (?1 = '' OR source = ?1)
 					   AND (?2 = 1 OR admin_only = 0)
-					   AND trim(status) <> ''
+					   AND ${visibility(3)}
 					 GROUP BY trim(status)
 					 ORDER BY total DESC, status COLLATE NOCASE ASC`
 				)
-				.bind(source, includeAdminOnly)
+				.bind(source, includeAdminOnly, excluded)
 				.all<{ status: string; total: number }>()
 		]);
 
@@ -247,7 +252,10 @@ export class ProjectEventRepository {
 			total: countRow?.total ?? 0,
 			page: safePage,
 			pageSize: safePageSize,
-			statuses: statusResult.results.map((row) => row.status),
+			statuses: statusCountsResult.results
+				.map((row) => row.status)
+				.filter(Boolean)
+				.sort(),
 			statusCounts: statusCountsResult.results.map((row) => ({
 				status: row.status,
 				total: Number(row.total) || 0

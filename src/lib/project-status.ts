@@ -1,4 +1,4 @@
-const completedStatuses = new Set([
+export const completedProjectStatuses: readonly string[] = [
 	'complete',
 	'completed',
 	'completed project',
@@ -6,8 +6,8 @@ const completedStatuses = new Set([
 	'done',
 	'did not attend',
 	'no!'
-]);
+];
 
 export function isCompletedProject(status: string): boolean {
-	return completedStatuses.has(status.trim().toLowerCase());
+	return completedProjectStatuses.includes(status.trim().toLowerCase());
 }

@@ -1,0 +1,196 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { loadMemberContext, type MemberContext } from '$lib/server/auth/member-context';
+import { MondayClient } from '$lib/server/monday/client';
+import { GET, POST } from './+server';
+
+vi.mock('$lib/server/auth/member-context', async (original) => ({
+	...(await original<typeof import('$lib/server/auth/member-context')>()),
+	loadMemberContext: vi.fn()
+}));
+afterEach(() => vi.restoreAllMocks());
+
+const item = {
+	id: '12',
+	name: 'Artist',
+	board: { id: '18392355100' },
+	group: { id: 'zine' },
+	column_values: [
+		{ id: 'status', text: 'New' },
+		{ id: 'short_text_mkn8x6sw', text: 'they/them' },
+		{
+			id: 'upload_file_mkn8rpgw',
+			files: [
+				{
+					name: 'print',
+					asset: { file_extension: 'png', public_url: 'https://example.org/print.png' }
+				},
+				{ url: 'javascript:alert(1)' }
+			]
+		},
+		{ id: 'file6qsxhl0v', files: [{ name: 'Poster', url: 'https://example.org/poster.pdf' }] }
+	]
+};
+const board = {
+	boards: [
+		{
+			groups: [{ id: 'zine', title: 'Zine' }],
+			columns: [
+				{
+					id: 'status',
+					settings: {
+						labels: [
+							{ id: 8, index: 1, label: 'Accepted' },
+							{ id: 2, label: 'Old', is_deactivated: true },
+							{ id: 3, label: '' }
+						]
+					}
+				}
+			]
+		}
+	]
+};
+function setup(manager = true, as = false, query = 'group=zine&item=12') {
+	vi.mocked(loadMemberContext).mockResolvedValueOnce({
+		viewerCapabilities: { canManageProjects: manager },
+		isViewingAs: as,
+		viewer: { preferredName: 'Jo', id: '99' }
+	} as MemberContext);
+	const monday = vi
+		.spyOn(MondayClient.prototype, 'request')
+		.mockRejectedValue(new Error('Unexpected request'));
+	const run = vi.fn().mockResolvedValue({ success: true });
+	const bind = vi.fn(() => ({ run, all: async () => ({ results: [] }) }));
+	const url = new URL('https://example.org/api/projects/submissions?' + query);
+	function event(body?: unknown) {
+		return {
+			url,
+			locals: {},
+			platform: { env: { MONDAY_API_TOKEN: 'mock', DB: { prepare: () => ({ bind }) } } },
+			request: new Request(
+				url,
+				body
+					? {
+							method: 'POST',
+							headers: { 'content-type': 'application/json' },
+							body: JSON.stringify(body)
+						}
+					: {}
+			)
+		} as unknown as Parameters<typeof POST>[0];
+	}
+	return { monday, bind, run, event };
+}
+const decision = { kind: 'decision', expected: 'New', labelId: 8, label: 'Accepted' };
+describe('project submission review', () => {
+	it.each([
+		[false, false],
+		[true, true]
+	])('blocks unauthorized reads and writes', async (manager, as) => {
+		for (const handler of [GET, POST]) {
+			const { monday, event } = setup(manager, as);
+			await expect(handler(event())).rejects.toMatchObject({ status: 403 });
+			expect(monday).not.toHaveBeenCalled();
+		}
+	});
+	it('returns active Monday labels for managers', async () => {
+		const { monday, event } = setup(true, false, '');
+		monday.mockResolvedValueOnce(board);
+		expect(await (await GET(event())).json()).toEqual({
+			groups: board.boards[0].groups,
+			decisions: [{ id: 8, label: 'Accepted' }]
+		});
+	});
+	it('paginates only the chosen group, returning minimal applicant data', async () => {
+		const { monday, event } = setup(true, false, 'group=zine');
+		monday
+			.mockResolvedValueOnce({
+				boards: [{ groups: [{ items_page: { cursor: 'next', items: [item] } }] }]
+			})
+			.mockResolvedValueOnce({
+				next_items_page: {
+					cursor: null,
+					items: [item, { ...item, id: '13' }, { ...item, id: '14', group: { id: 'other' } }]
+				}
+			});
+		expect(await (await GET(event())).json()).toEqual({
+			items: ['12', '13'].map((id) => ({ id, name: 'Artist', status: 'New' }))
+		});
+		expect(monday.mock.calls[1][1]).toEqual({ cursor: 'next' });
+	});
+	it('loads file previews and links without caching applicant details', async () => {
+		const { monday, event } = setup();
+		monday.mockResolvedValueOnce({ items: [item] });
+		const response = await GET(event());
+		expect(response.headers.get('cache-control')).toContain('no-store');
+		expect(await response.json()).toMatchObject({
+			submission: {
+				pronouns: 'they/them',
+				samples: [{ image: true, url: 'https://example.org/print.png' }],
+				promo: [{ image: false, name: 'Poster' }]
+			},
+			history: []
+		});
+	});
+	it.each([{ board: { id: 'other' } }, { group: { id: 'market' } }])(
+		'rejects unrelated records before reading history',
+		async (change) => {
+			const { monday, event, bind } = setup();
+			monday.mockResolvedValueOnce({ items: [{ ...item, ...change }] });
+			await expect(GET(event())).rejects.toMatchObject({ status: 404 });
+			expect(bind).not.toHaveBeenCalled();
+		}
+	);
+	it('saves signed dashboard notes without mutating Monday', async () => {
+		const { monday, event, bind } = setup();
+		monday.mockResolvedValueOnce({ items: [item] });
+		await POST(event({ kind: 'note', body: ' Nice print ', reviewer_name: 'Other' }));
+		expect(bind).toHaveBeenCalledWith(
+			expect.any(String),
+			'12',
+			'99',
+			'Jo',
+			'note',
+			'Nice print',
+			expect.any(String)
+		);
+		expect(monday).toHaveBeenCalledTimes(1);
+		expect(monday.mock.calls[0][0]).toMatch(/^query/);
+	});
+	it.each([{ expected: 'Waiting' }, { label: 'Renamed' }, { labelId: 2 }])(
+		'rejects stale or unrecognized decisions',
+		async (change) => {
+			const { monday, event, bind } = setup();
+			monday.mockResolvedValueOnce({ items: [item] }).mockResolvedValueOnce(board);
+			await expect(POST(event({ ...decision, ...change }))).rejects.toMatchObject({ status: 409 });
+			expect(bind).not.toHaveBeenCalled();
+			expect(monday.mock.calls.every(([q]) => q.startsWith('query'))).toBe(true);
+		}
+	);
+	it('uses the stable label ID, verifies the returned status and logs the decision', async () => {
+		const { monday, event, bind } = setup();
+		monday
+			.mockResolvedValueOnce({ items: [item] })
+			.mockResolvedValueOnce(board)
+			.mockResolvedValueOnce({
+				change_multiple_column_values: {
+					id: '12',
+					column_values: [{ id: 'status', text: 'Accepted' }]
+				}
+			});
+		await POST(event(decision));
+		expect(monday.mock.calls[2][1]).toEqual({
+			board: item.board.id,
+			item: '12',
+			values: JSON.stringify({ status: { index: 8 } })
+		});
+		expect(bind).toHaveBeenCalledWith(
+			expect.any(String),
+			'12',
+			'99',
+			'Jo',
+			'decision',
+			'New → Accepted',
+			expect.any(String)
+		);
+	});
+});

@@ -2,7 +2,8 @@
 	import ContentState from '$lib/components/ContentState.svelte';
 	import DataFreshness from '$lib/components/DataFreshness.svelte';
 	import type { ProjectEventRecord } from '$lib/types/domain';
-	import { onMount, untrack } from 'svelte';
+	import { isCompletedProject } from '$lib/project-status';
+	import { untrack } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 
 	type Page = {
@@ -16,8 +17,9 @@
 
 	let {
 		isAdmin = false,
-		showStatusSummary = false
-	}: { isAdmin?: boolean; showStatusSummary?: boolean } = $props();
+		showStatusSummary = false,
+		hideCompleted = false
+	}: { isAdmin?: boolean; showStatusSummary?: boolean; hideCompleted?: boolean } = $props();
 	let records = $state<ProjectEventRecord[]>([]);
 	let statuses = $state<string[]>([]);
 	let statusCounts = $state<{ status: string; total: number }[]>([]);
@@ -43,10 +45,11 @@
 		records.reduce((latest, record) => (record.syncedAt > latest ? record.syncedAt : latest), '')
 	);
 	const projectStatusCounts = $derived.by(() => {
-		const includesOngoing = statusCounts.some(
+		const named = statusCounts.filter((entry) => entry.status);
+		const includesOngoing = named.some(
 			(entry) => entry.status.trim().toLocaleLowerCase('en-US') === 'ongoing'
 		);
-		return includesOngoing ? statusCounts : [{ status: 'Ongoing', total: 0 }, ...statusCounts];
+		return includesOngoing ? named : [{ status: 'Ongoing', total: 0 }, ...named];
 	});
 	const projectStatusTotal = $derived(
 		projectStatusCounts.reduce((total, entry) => total + entry.total, 0)
@@ -83,10 +86,13 @@
 				}).format(parsed);
 	}
 
+	let sequence = 0;
 	async function load(nextPage = page) {
+		const request = ++sequence;
 		loading = true;
 		message = '';
 		const params = new SvelteURLSearchParams({ page: String(nextPage) });
+		if (hideCompleted) params.set('hideCompleted', '1');
 		if (search.trim()) params.set('search', search.trim());
 		if (source) params.set('source', source);
 		if (status) params.set('status', status);
@@ -96,6 +102,7 @@
 		try {
 			const response = await fetch(`/api/admin/projects?${params}`);
 			const result = (await response.json()) as Page & { message?: string };
+			if (request !== sequence) return;
 			if (!response.ok) throw new Error(result.message || 'Could not load projects.');
 			records = result.records;
 			statuses = result.statuses;
@@ -105,10 +112,11 @@
 			pageSize = result.pageSize;
 			failed = false;
 		} catch (cause) {
+			if (request !== sequence) return;
 			failed = true;
 			message = cause instanceof Error ? cause.message : 'Could not load projects.';
 		} finally {
-			loading = false;
+			if (request === sequence) loading = false;
 		}
 	}
 
@@ -157,8 +165,12 @@
 		}
 	}
 
-	onMount(() => {
-		void load(1);
+	$effect(() => {
+		const hide = hideCompleted;
+		untrack(() => {
+			if (hide && isCompletedProject(status)) status = '';
+			void load(1);
+		});
 	});
 </script>
 
@@ -200,7 +212,9 @@
 					onclick={() => filterByStatus('')}
 					disabled={loading}
 				>
-					<span>All projects</span><strong>{projectStatusTotal}</strong>
+					<span>{hideCompleted ? 'Open projects' : 'All projects'}</span><strong
+						>{projectStatusTotal}</strong
+					>
 				</button>
 				{#each projectStatusCounts as entry (entry.status)}
 					<button
