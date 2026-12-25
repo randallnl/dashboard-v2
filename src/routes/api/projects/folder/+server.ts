@@ -1,4 +1,5 @@
-import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
+import { canUseProjectTools } from '$lib/server/project-access';
+import { loadMemberContext } from '$lib/server/auth/member-context';
 import { CommentRepository, ProjectDriveRepository, ProjectEventRepository } from '$lib/server/db';
 import { recordProjectDriveUploadActivity } from '$lib/server/project-drive/activity';
 import type { ProjectDriveFile } from '$lib/types/domain';
@@ -30,9 +31,18 @@ function projectIdFrom(form: FormData): string {
 export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	const env = platform?.env;
 	const context = await loadMemberContext({ session: locals.session, env });
-	requireProjectManager(context);
 	const form = await request.formData();
 	const projectId = projectIdFrom(form);
+	if (
+		!(await canUseProjectTools(
+			env!.DB,
+			projectId,
+			context.viewer.id,
+			context.viewerCapabilities.canManageProjects,
+			context.isViewingAs
+		))
+	)
+		error(403, 'Project team access required.');
 	const project = await new ProjectEventRepository(env!.DB).findById('project', projectId);
 	if (!project) error(404, 'Project not found.');
 

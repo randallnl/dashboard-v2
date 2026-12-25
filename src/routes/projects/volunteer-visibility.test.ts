@@ -23,11 +23,13 @@ it.each(['Volunteer', 'Retail Only Member', 'CoLab Only Membership'])(
 		const prepare = vi.fn((sql: string) => ({
 			bind: (id: string) => ({
 				all: async () => ({
-					results: sql.includes('FROM open_volunteer_tasks')
-						? [entry]
-						: sql.includes('FROM project_event_hosts') && id === 'member'
-							? [assignment]
-							: []
+					results: sql.includes('FROM submission_project_links')
+						? [{ id: 'abc', title: 'Market' }]
+						: sql.includes('FROM open_volunteer_tasks')
+							? [entry]
+							: sql.includes('FROM project_event_hosts') && id === 'member'
+								? [assignment]
+								: []
 				})
 			})
 		}));
@@ -70,7 +72,8 @@ it('allows anonymous browsing of listings while requiring login for project deta
 it.each([
 	[0, false],
 	[1, false],
-	[0, true]
+	[0, true],
+	[1, true]
 ] as const)(
 	'checks volunteer detail access with open flag %i and assignment %s',
 	async (open, assigned) => {
@@ -84,25 +87,34 @@ it.each([
 		const prepare = (sql: string) => ({
 			bind: (memberId: string, projectId: string) => ({
 				first: async () =>
-					sql.includes('FROM project_event_hosts') &&
-					sql.includes('FROM event_volunteer_signups') &&
-					assigned &&
-					memberId === 'member' &&
-					projectId === '123'
-						? { 1: 1 }
-						: sql.includes('FROM project_event_records')
-							? {
-									id: '123',
-									source: 'project',
-									admin_only: 1,
-									open_to_volunteers: open,
-									record_json: JSON.stringify({ tasks: [{ id: '5' }] })
-								}
-							: null,
+					sql.includes('FROM project_email_addresses')
+						? { inbox_token: 'mock-token' }
+						: sql.includes('FROM event_volunteer_signups') &&
+							  !sql.includes('FROM project_event_hosts')
+							? assigned && memberId === '123' && projectId === 'member'
+								? { 1: 1 }
+								: null
+							: sql.includes('FROM project_event_hosts') &&
+								  sql.includes('FROM event_volunteer_signups') &&
+								  assigned &&
+								  memberId === 'member' &&
+								  projectId === '123'
+								? { 1: 1 }
+								: sql.includes('FROM project_event_records')
+									? {
+											id: '123',
+											source: 'project',
+											admin_only: 1,
+											open_to_volunteers: open,
+											record_json: JSON.stringify({ tasks: [{ id: '5' }] })
+										}
+									: null,
 				all: async () => ({
-					results: sql.includes('FROM open_volunteer_tasks')
-						? [{ task_id: '5', description: 'Set up tables' }]
-						: []
+					results: sql.includes('FROM submission_project_links')
+						? [{ id: 'abc', title: 'Market' }]
+						: sql.includes('FROM open_volunteer_tasks')
+							? [{ task_id: '5', description: 'Set up tables' }]
+							: []
 				})
 			})
 		});
@@ -115,9 +127,12 @@ it.each([
 		else
 			await expect(result).resolves.toMatchObject({
 				canEdit: false,
-				projectEmailForwarding: null,
+				showProjectTools: assigned,
+				projectEmailForwarding: assigned
+					? { address: 'projects+mock-token@nhsolidarityecosystem.com' }
+					: null,
 				record: { id: '123', record: { tasks: [{ id: '5' }] } },
-				submissionGroups: [],
+				submissionGroups: assigned ? [{ id: 'abc', title: 'Market' }] : [],
 				volunteerTasks: open ? [{ task_id: '5' }] : []
 			});
 	}

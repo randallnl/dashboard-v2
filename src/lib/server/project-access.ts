@@ -48,3 +48,22 @@ export async function canViewProject(
 		.first();
 	return !!assigned;
 }
+
+// Viewing an open project alone does not grant access to its shared inbox or Drive tools.
+export async function canUseProjectTools(
+	db: D1Database,
+	projectId: string,
+	memberId: string,
+	canManageProjects: boolean,
+	isViewingAs: boolean
+) {
+	if (isViewingAs) return false;
+	if (canManageProjects) return true;
+	const volunteer = await db
+		.prepare(
+			"SELECT 1 FROM event_volunteer_signups WHERE source='project' AND event_id=?1 AND member_id=?2 AND status='Signed up'"
+		)
+		.bind(projectId, memberId)
+		.first();
+	return !!volunteer;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { memberCapabilities } from '$lib/auth/capabilities';
-import { assignedProjects, canViewProject } from './project-access';
+import { assignedProjects, canUseProjectTools, canViewProject } from './project-access';
 
 const volunteer = { id: 'v1', membershipType: 'Volunteer' };
 const restricted = {
@@ -61,5 +61,24 @@ describe('assigned project access', () => {
 		expect(sql).toContain('project_event_hosts');
 		expect(sql).toContain("status='Signed up'");
 		expect(sql).not.toContain('Attendee');
+	});
+});
+
+describe('project side rail', () => {
+	it('requires an active volunteer role on the specific project and checks again after removal', async () => {
+		const { db, prepare, bind, first } = database();
+		first.mockResolvedValueOnce({ 1: 1 });
+		expect(await canUseProjectTools(db, '123', 'v1', false, false)).toBe(true);
+		expect(bind).toHaveBeenCalledWith('123', 'v1');
+		expect(prepare.mock.calls[0][0]).toContain("source='project'");
+		expect(prepare.mock.calls[0][0]).toContain("status='Signed up'");
+		expect(await canUseProjectTools(db, '123', 'v1', false, false)).toBe(false);
+	});
+	it('allows project managers only in their own view', async () => {
+		const { db, prepare } = database();
+		expect(await canUseProjectTools(db, '123', 'm1', true, false)).toBe(true);
+		expect(await canUseProjectTools(db, '123', 'm1', true, true)).toBe(false);
+		expect(await canUseProjectTools(db, '123', 'v1', false, true)).toBe(false);
+		expect(prepare).not.toHaveBeenCalled();
 	});
 });

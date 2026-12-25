@@ -917,10 +917,9 @@
 
 	<div
 		class="project-detail-rails"
-		class:without-project-tools={!data.projectEmailForwarding &&
-			!(data.canEdit && data.record.source === 'project')}
+		class:without-project-tools={!data.showProjectTools}
 	>
-		{#if data.projectEmailForwarding || (data.canEdit && data.record.source === 'project')}
+		{#if data.showProjectTools}
 			<aside class="project-detail-rail project-detail-tools" aria-label="Project tools">
 				{#if data.projectEmailForwarding}
 					<section
@@ -950,68 +949,75 @@
 							</p>{/if}
 					</section>
 				{/if}
-				{#if data.canEdit && data.record.source === 'project'}
+				{#if data.canEdit || data.submissionGroups.length}
 					<section class="project-drive-workspace" aria-label="Project submissions">
 						<p class="eyebrow">Submissions</p>
-						{#each data.submissionGroups as group (group.id)}
-							<a
-								href={resolve(`/projects?tab=submissions&group=${encodeURIComponent(group.id)}`)}>Review {group.title} →</a
-							>
-						{/each}
-						<div class="project-drive-workspace-actions">
-							<a
-								href={resolve(`/projects?tab=submissions&project=${encodeURIComponent(data.record.id)}`)}>Link a submission group</a
-							>
-						</div>
-					</section>
-					<section class="project-drive-workspace" aria-labelledby="project-drive-workspace-title">
-						<div>
-							<p class="eyebrow">Google Drive workspace</p>
-							<h3 id="project-drive-workspace-title">
-								{projectDriveFolder
-									? projectDriveFolder.folderName
-									: 'Create a shared project folder'}
-							</h3>
-							<p>
-								{#if projectDriveFolder}
-									Create Google Docs in the folder or add files there directly. This workspace
-									refreshes from Drive every 15 minutes.
-								{:else}
-									Create a shared folder now so you can open it and start a Google Doc before
-									uploading any files.
-								{/if}
-							</p>
-						</div>
-						<div class="project-drive-workspace-actions">
-							{#if projectDriveFolderUrl}
-								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-								<a href={projectDriveFolderUrl} target="_blank" rel="noreferrer">Open folder ↗</a>
-								<button
-									type="button"
-									class="secondary-action"
-									onclick={() => void prepareProjectDriveFolder()}
-									disabled={preparingProjectDriveFolder}
-									>{preparingProjectDriveFolder ? 'Refreshing…' : 'Refresh Drive files'}</button
+						{#if data.canEdit}
+							{#each data.submissionGroups as group (group.id)}
+								<a
+									href={resolve(`/projects?tab=submissions&group=${encodeURIComponent(group.id)}`)}>Review {group.title} →</a
 								>
-							{:else}
-								<button
-									type="button"
-									onclick={() => void prepareProjectDriveFolder()}
-									disabled={preparingProjectDriveFolder}
-									>{preparingProjectDriveFolder
-										? 'Creating…'
-										: 'Create Google Drive folder'}</button
+							{/each}
+							<div class="project-drive-workspace-actions">
+								<a
+									href={resolve(`/projects?tab=submissions&project=${encodeURIComponent(data.record.id)}`)}>Link a submission group</a
 								>
-							{/if}
-						</div>
-						{#if projectFileMessage}<p
-								class:error={projectFileUploadFailed}
-								role={projectFileUploadFailed ? 'alert' : 'status'}
-							>
-								{projectFileMessage}
-							</p>{/if}
+							</div>
+						{:else}
+							{#each data.submissionGroups as group (group.id)}
+								<p>{group.title}</p>
+							{/each}
+							<small>Project managers can review applications.</small>
+						{/if}
 					</section>
 				{/if}
+				<section class="project-drive-workspace" aria-labelledby="project-drive-workspace-title">
+					<div>
+						<p class="eyebrow">Google Drive workspace</p>
+						<h3 id="project-drive-workspace-title">
+							{projectDriveFolder
+								? projectDriveFolder.folderName
+								: 'Create a shared project folder'}
+						</h3>
+						<p>
+							{#if projectDriveFolder}
+								Create Google Docs in the folder or add files there directly. This workspace
+								refreshes from Drive every 15 minutes.
+							{:else}
+								Create a shared folder now so you can open it and start a Google Doc before
+								uploading any files.
+							{/if}
+						</p>
+					</div>
+					<div class="project-drive-workspace-actions">
+						{#if projectDriveFolderUrl}
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+							<a href={projectDriveFolderUrl} target="_blank" rel="noreferrer">Open folder ↗</a>
+							<button
+								type="button"
+								class="secondary-action"
+								onclick={() => void prepareProjectDriveFolder()}
+								disabled={preparingProjectDriveFolder}
+								>{preparingProjectDriveFolder ? 'Refreshing…' : 'Refresh Drive files'}</button
+							>
+						{:else}
+							<button
+								type="button"
+								onclick={() => void prepareProjectDriveFolder()}
+								disabled={preparingProjectDriveFolder}
+								>{preparingProjectDriveFolder
+									? 'Creating…'
+									: 'Create Google Drive folder'}</button
+							>
+						{/if}
+					</div>
+					{#if projectFileMessage}<p
+							class:error={projectFileUploadFailed}
+							role={projectFileUploadFailed ? 'alert' : 'status'}
+						>
+							{projectFileMessage}
+						</p>{/if}
+				</section>
 			</aside>
 		{/if}
 

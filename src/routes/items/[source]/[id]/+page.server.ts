@@ -12,7 +12,7 @@ import {
 } from '$lib/server/db';
 import { attendeeEmails } from '$lib/server/monday/events';
 import type { ProjectEventSource } from '$lib/types/domain';
-import { canViewProject } from '$lib/server/project-access';
+import { canUseProjectTools, canViewProject } from '$lib/server/project-access';
 import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -74,8 +74,16 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		error(403, 'This event is not included with this membership.');
 	}
 	const volunteerTasks = openProject ? await projectVolunteerTasks(db, record.id) : [];
-	const projectEmailInboxToken =
-		source === 'project' && canEdit ? await projectEmailToken(db, record.id) : '';
+	const showProjectTools =
+		source === 'project' &&
+		(await canUseProjectTools(
+			db,
+			record.id,
+			layout.member.id,
+			layout.viewerCapabilities.canManageProjects,
+			layout.isViewingAs
+		));
+	const projectEmailInboxToken = showProjectTools ? await projectEmailToken(db, record.id) : '';
 	const quickLinkIncluded =
 		source === 'project' && canEdit
 			? (await new QuickLinkRepository(db).listProjectIds()).includes(record.id)
@@ -106,7 +114,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		projectDriveFolder,
 		projectDriveFiles
 	] = await Promise.all([
-		source === 'project' && canEdit
+		showProjectTools
 			? db
 					.prepare(
 						'SELECT group_id AS id,group_title AS title FROM submission_project_links WHERE project_id=? ORDER BY group_title COLLATE NOCASE'
@@ -188,6 +196,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		? new Set<string>()
 		: new Set(['organizerEmail', 'mondayUrl', 'itemId', 'creationLog']);
 	return {
+		showProjectTools,
 		submissionGroups,
 		record: {
 			...record,
