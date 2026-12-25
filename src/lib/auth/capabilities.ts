@@ -8,6 +8,19 @@ export function isVolunteerMember(member: Pick<Member, 'membershipType'>) {
 	return normalizedMembershipType(member).includes('volunteer');
 }
 
+// Current Monday labels and earlier CoLab membership names.
+const retailProcessors = new Set([
+	'colab member',
+	'colab membership',
+	'colab only member',
+	'colab only membership',
+	'general membership(retail + colab)',
+	'full colab + retail member',
+	'full membership',
+	'key holder',
+	'keyholder'
+]);
+
 export function memberCapabilities(member: Pick<Member, 'membershipType'>): MemberCapabilities {
 	const membershipType = normalizedMembershipType(member);
 	const isAdmin = membershipType === 'admin';
@@ -28,6 +41,9 @@ export function memberCapabilities(member: Pick<Member, 'membershipType'>): Memb
 		isAdmin,
 		isRetailOnly,
 		canViewAdminTools: isAdmin,
+		canProcessRetail:
+			isAdmin ||
+			retailProcessors.has(membershipType.replace(/\s*\(\s*/gu, '(').replace(/\s*\+\s*/gu, ' + ')),
 		canManageProjects,
 		canViewShifts: !isRetailOnly,
 		canViewOpenOrders: !isRetailOnly,

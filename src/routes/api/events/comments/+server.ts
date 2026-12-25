@@ -1,4 +1,4 @@
-import {isVolunteerMember} from '$lib/auth/capabilities';
+import { canViewProject } from '$lib/server/project-access';
 import { loadMemberContext, requireWritableMemberView } from '$lib/server/auth/member-context';
 import { CommentRepository, MemberRepository, ProjectEventRepository } from '$lib/server/db';
 import { coveredByLabel } from '$lib/server/monday/shifts';
@@ -20,13 +20,7 @@ async function requestedRecord(
 		source as ProjectEventSource,
 		eventId
 	);
-	if(record?.source==='project' && isVolunteerMember(context.member) && !record.openToVolunteers) error(404,'Project not found.');
-	if (
-		!record ||
-		(record.adminOnly && !(record.source === 'project' && record.openToVolunteers) &&
-			!context.viewerCapabilities.isAdmin &&
-			!(record.source === 'project' && context.viewerCapabilities.canManageProjects))
-	) {
+	if (!record || !(await canViewProject(env.DB, record, context.member, context.capabilities))) {
 		error(404, 'Project or event not found.');
 	}
 	if (context.capabilities.isRetailOnly && record.source === 'community') {

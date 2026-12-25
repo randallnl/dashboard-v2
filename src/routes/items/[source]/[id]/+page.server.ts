@@ -12,7 +12,7 @@ import {
 } from '$lib/server/db';
 import { attendeeEmails } from '$lib/server/monday/events';
 import type { ProjectEventSource } from '$lib/types/domain';
-import { isVolunteerMember } from '$lib/auth/capabilities';
+import { canViewProject } from '$lib/server/project-access';
 import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -66,23 +66,13 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 			? layout.viewerCapabilities.canManageProjects
 			: layout.viewerCapabilities.isAdmin);
 	const openProject = source === 'project' && record?.openToVolunteers;
-	if (
-		!record ||
-		(record.adminOnly &&
-			!openProject &&
-			!layout.capabilities.isAdmin &&
-			!(source === 'project' && layout.capabilities.canManageProjects)) ||
-		(source === 'project' &&
-			isVolunteerMember(layout.member) &&
-			!layout.capabilities.canManageProjects &&
-			!openProject)
-	) {
+	const db = platform!.env.DB;
+	if (!record || !(await canViewProject(db, record, layout.member, layout.capabilities))) {
 		error(404, 'Project or event not found');
 	}
 	if (layout.capabilities.isRetailOnly && record.source === 'community') {
 		error(403, 'This event is not included with this membership.');
 	}
-	const db = platform!.env.DB;
 	const volunteerTasks = openProject ? await projectVolunteerTasks(db, record.id) : [];
 	const projectEmailInboxToken =
 		source === 'project' && canEdit ? await projectEmailToken(db, record.id) : '';
@@ -184,9 +174,10 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 			.filter(Boolean)
 			.map((email) => email.trim().toLocaleLowerCase('en-US'))
 	);
-	const hasJoined = attendees.some((attendee) =>
-		memberEmails.has(attendee.email.toLocaleLowerCase('en-US'))
-	);
+	const hasJoined =
+		host?.memberId === layout.member.id ||
+		participants.has(layout.member.id) ||
+		attendees.some((attendee) => memberEmails.has(attendee.email.toLocaleLowerCase('en-US')));
 	const campaignId =
 		typeof record.record.campaignId === 'string' ? record.record.campaignId.trim() : '';
 	const signups =

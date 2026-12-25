@@ -7,7 +7,7 @@
 		type RetailOrder,
 		type RetailWorkInstruction
 	} from '$lib/retail/orders';
-	let { canManage }: { canManage: boolean } = $props();
+	let { canProcess, canManage }: { canProcess: boolean; canManage: boolean } = $props();
 	let orders = $state<RetailOrder[]>([]);
 	let instructions = $state<Record<string, RetailWorkInstruction[]>>({});
 	let loading = $state(true);
@@ -75,7 +75,7 @@
 		}
 	}
 	onMount(() => {
-		if (canManage) void request();
+		if (canProcess) void request();
 	});
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
@@ -131,65 +131,68 @@
 			>Manage member retail ↗</a
 		>
 	</header>
-	{#if canManage}
+	{#if canProcess}
 		{#if error}<p role="alert" class="retail-error">
 				{error} <button onclick={() => request()} disabled={busy}>Retry loading</button>
 			</p>{/if}
-		<div class="retail-tools">
-			<details class="retail-card">
-				<summary>Add a Faire order</summary>
-				<form onsubmit={create}>
-					<label
-						>Brand / order title<input
-							bind:value={title}
-							maxlength="200"
-							required
-							placeholder="Brand name · November restock"
-						/></label
+		{#if canManage}
+			<div class="retail-tools">
+				<details class="retail-card">
+					<summary>Add a Faire order</summary>
+					<form onsubmit={create}>
+						<label
+							>Brand / order title<input
+								bind:value={title}
+								maxlength="200"
+								required
+								placeholder="Brand name · November restock"
+							/></label
+						>
+						<label
+							>Faire order number<input
+								bind:value={orderNumber}
+								maxlength="80"
+								pattern="[A-Za-z0-9-]+"
+								required
+							/></label
+						>
+						<label
+							>Products, quantities, or receiving notes<textarea
+								bind:value={notes}
+								maxlength="20000"
+								rows="4"></textarea></label
+						>
+						<button disabled={busy}>Create order &amp; checklist</button>
+						<small>An existing Faire order number keeps its original record and progress.</small>
+					</form>
+				</details>
+				<article class="retail-card">
+					<h3>Forward Faire emails</h3>
+					<p>
+						Forward one order confirmation per email to <strong>{RETAIL_INBOX}</strong> to create its
+						checklist.
+					</p>
+					<p class="muted">
+						This dedicated inbox routes directly to the dashboard email receiver. Email text is
+						saved for reference; attachments are not imported.
+					</p>
+					<small>Inventory updates remain manual checklist steps.</small>
+				</article>
+				<article class="retail-card shopify-sync-card">
+					<h3>New Shopify products</h3>
+					<p>
+						Bring products added by vendor apps into the same retail checklist. They are grouped by
+						vendor, and matching Faire email items are linked instead of duplicated.
+					</p>
+					<button type="button" disabled={busy} onclick={() => request({ action: 'sync-shopify' })}
+						>{busy ? 'Syncing Shopify…' : 'Sync new Shopify products'}</button
 					>
-					<label
-						>Faire order number<input
-							bind:value={orderNumber}
-							maxlength="80"
-							pattern="[A-Za-z0-9-]+"
-							required
-						/></label
+					<small
+						>Repeat syncs are safe. You can edit a vendor batch or remove an incorrect item.</small
 					>
-					<label
-						>Products, quantities, or receiving notes<textarea
-							bind:value={notes}
-							maxlength="20000"
-							rows="4"></textarea></label
-					>
-					<button disabled={busy}>Create order &amp; checklist</button>
-					<small>An existing Faire order number keeps its original record and progress.</small>
-				</form>
-			</details>
-			<article class="retail-card">
-				<h3>Forward Faire emails</h3>
-				<p>
-					Forward one order confirmation per email to <strong>{RETAIL_INBOX}</strong> to create its checklist.
-				</p>
-				<p class="muted">
-					This dedicated inbox routes directly to the dashboard email receiver. Email text is saved
-					for reference; attachments are not imported.
-				</p>
-				<small>Inventory updates remain manual checklist steps.</small>
-			</article>
-			<article class="retail-card shopify-sync-card">
-				<h3>New Shopify products</h3>
-				<p>
-					Bring products added by vendor apps into the same retail checklist. They are grouped by
-					vendor, and matching Faire email items are linked instead of duplicated.
-				</p>
-				<button type="button" disabled={busy} onclick={() => request({ action: 'sync-shopify' })}
-					>{busy ? 'Syncing Shopify…' : 'Sync new Shopify products'}</button
-				>
-				<small
-					>Repeat syncs are safe. You can edit a vendor batch or remove an incorrect item.</small
-				>
-			</article>
-		</div>
+				</article>
+			</div>
+		{/if}
 		{#if message}<p class="retail-message" role="status">{message}</p>{/if}
 		<div class="retail-list-heading">
 			<h3>
@@ -206,7 +209,8 @@
 						? 'All orders are ready for the shelf'
 						: 'Your wholesale orders start here'}
 				</h3>
-				<p>Add a Faire order to create the receiving and inventory checklist.</p>
+				{#if canManage}<p>Add a Faire order to create the receiving and inventory checklist.</p>
+				{:else}<p>There are no orders waiting for processing.</p>{/if}
 			</div>{/if}
 		{#each vendorGroups as group (group.key)}
 			<section class="vendor-group" aria-label={`${group.name} retail intake`}>
@@ -235,9 +239,13 @@
 								complete</span
 							>
 						</div>
-						<button class="remove-order" type="button" disabled={busy} onclick={() => remove(order)}
-							>Remove tracking entry</button
-						>
+						{#if canManage}<button
+								class="remove-order"
+								type="button"
+								disabled={busy}
+								onclick={() => remove(order)}>Remove tracking entry</button
+							>
+						{/if}
 						<p class="muted">Added {new Date(order.created_at).toLocaleDateString()}</p>
 						{#if order.products.length}
 							<div class="product-grid" aria-label={`Products in ${group.name}`}>
@@ -260,7 +268,7 @@
 												· Qty: {product.quantity}{:else if product.source === 'shopify'}
 												· Qty to confirm{/if}
 										</small>
-										{#if typeof product.position === 'number'}
+										{#if canManage && typeof product.position === 'number'}
 											<button
 												class="remove-product"
 												type="button"
@@ -302,40 +310,40 @@
 								</div>
 							{/each}
 						</div>
-						<details>
-							<summary>Adjust this intake</summary>
-							<form onsubmit={(event) => update(event, order)}>
-								<label
-									>Intake title<input
-										name="title"
-										value={order.title}
-										maxlength="200"
-										required
-									/></label
-								>
-								<label
-									>Vendor / group<input
-										name="brand"
-										value={order.brand}
-										maxlength="200"
-										placeholder="Unassigned vendor"
-									/></label
-								>
-								<label
-									>Notes<textarea name="notes" rows="4" maxlength="20000">{order.notes}</textarea
-									></label
-								>
-								<button disabled={busy}>Save changes</button>
-							</form>
-						</details>
-						{#if order.notes}<details>
-								<summary
-									>{order.source === 'faire'
-										? 'Order notes / original email'
-										: 'Import notes'}</summary
-								>
-								<pre>{order.notes}</pre>
-							</details>{/if}
+						{#if canManage}<details>
+								<summary>Adjust this intake</summary>
+								<form onsubmit={(event) => update(event, order)}>
+									<label
+										>Intake title<input
+											name="title"
+											value={order.title}
+											maxlength="200"
+											required
+										/></label
+									>
+									<label
+										>Vendor / group<input
+											name="brand"
+											value={order.brand}
+											maxlength="200"
+											placeholder="Unassigned vendor"
+										/></label
+									>
+									<label
+										>Notes<textarea name="notes" rows="4" maxlength="20000">{order.notes}</textarea
+										></label
+									>
+									<button disabled={busy}>Save changes</button>
+								</form>
+							</details>
+							{#if order.notes}<details>
+									<summary
+										>{order.source === 'faire'
+											? 'Order notes / original email'
+											: 'Import notes'}</summary
+									>
+									<pre>{order.notes}</pre>
+								</details>{/if}{/if}
 					</article>
 				{/each}
 			</section>
@@ -343,8 +351,8 @@
 	{:else}
 		<div class="retail-card">
 			<p>
-				Wholesale order management is available to administrators in their own account view. Use the
-				member retail portal above to manage your artist retail.
+				Retail checklists are available to CoLab members, key holders, and administrators in their
+				own accounts. Use the member retail portal above to manage your artist retail.
 			</p>
 		</div>
 	{/if}

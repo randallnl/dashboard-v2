@@ -19,18 +19,34 @@ it.each(['Volunteer', 'Retail Only Member', 'CoLab Only Membership'])(
 			due_date: null,
 			description: 'Help set up'
 		};
-		const prepare = vi.fn(() => ({ bind: () => ({ all: async () => ({ results: [entry] }) }) }));
+		const assignment = { id: '456', title: 'Private project', hosting: 1 };
+		const prepare = vi.fn((sql: string) => ({
+			bind: (id: string) => ({
+				all: async () => ({
+					results: sql.includes('FROM open_volunteer_tasks')
+						? [entry]
+						: sql.includes('FROM project_event_hosts') && id === 'member'
+							? [assignment]
+							: []
+				})
+			})
+		}));
 		const data = await load({
 			parent: async () => ({
 				session: {},
-				member: { membershipType },
+				member: { id: 'member', membershipType },
 				viewerCapabilities: capabilities,
 				capabilities
 			}),
 			platform: { env: { DB: { prepare } } }
 		} as unknown as Parameters<typeof load>[0]);
-		expect(data).toMatchObject({ manager: false, opportunities: [entry], projects: [] });
-		expect(prepare).toHaveBeenCalledOnce();
+		expect(data).toMatchObject({
+			manager: false,
+			opportunities: [entry],
+			assignments: [assignment],
+			projects: []
+		});
+		expect(prepare).toHaveBeenCalledTimes(2);
 		expect(prepare).toHaveBeenCalledWith(expect.stringContaining('FROM open_volunteer_tasks'));
 	}
 );
@@ -51,39 +67,58 @@ it('allows anonymous browsing of listings while requiring login for project deta
 	).rejects.toMatchObject({ status: 401 });
 });
 
-it.each([0, 1])('checks volunteer project detail access with open flag %i', async (open) => {
-	const member = { membershipType: 'Volunteer', email: 'volunteer@example.org', otherEmails: [] };
-	const capabilities = memberCapabilities(member);
-	const prepare = (sql: string) => ({
-		bind: () => ({
-			first: async () =>
-				sql.includes('FROM project_event_records')
-					? {
-							id: '123',
-							source: 'project',
-							admin_only: 1,
-							open_to_volunteers: open,
-							record_json: JSON.stringify({ tasks: [{ id: '5' }] })
-						}
-					: null,
-			all: async () => ({
-				results: sql.includes('FROM open_volunteer_tasks')
-					? [{ task_id: '5', description: 'Set up tables' }]
-					: []
+it.each([
+	[0, false],
+	[1, false],
+	[0, true]
+] as const)(
+	'checks volunteer detail access with open flag %i and assignment %s',
+	async (open, assigned) => {
+		const member = {
+			id: 'member',
+			membershipType: 'Volunteer',
+			email: 'volunteer@example.org',
+			otherEmails: []
+		};
+		const capabilities = memberCapabilities(member);
+		const prepare = (sql: string) => ({
+			bind: (memberId: string, projectId: string) => ({
+				first: async () =>
+					sql.includes('FROM project_event_hosts') &&
+					sql.includes('FROM event_volunteer_signups') &&
+					assigned &&
+					memberId === 'member' &&
+					projectId === '123'
+						? { 1: 1 }
+						: sql.includes('FROM project_event_records')
+							? {
+									id: '123',
+									source: 'project',
+									admin_only: 1,
+									open_to_volunteers: open,
+									record_json: JSON.stringify({ tasks: [{ id: '5' }] })
+								}
+							: null,
+				all: async () => ({
+					results: sql.includes('FROM open_volunteer_tasks')
+						? [{ task_id: '5', description: 'Set up tables' }]
+						: []
+				})
 			})
-		})
-	});
-	const result = details({
-		parent: async () => ({ session: {}, member, capabilities, viewerCapabilities: capabilities }),
-		params: { source: 'project', id: '123' },
-		platform: { env: { DB: { prepare } } }
-	} as unknown as Parameters<typeof details>[0]);
-	if (!open) await expect(result).rejects.toMatchObject({ status: 404 });
-	else
-		await expect(result).resolves.toMatchObject({
-			canEdit: false,
-			projectEmailForwarding: null,
-			record: { id: '123', record: { tasks: [{ id: '5' }] } },
-			volunteerTasks: [{ task_id: '5' }]
 		});
-});
+		const result = details({
+			parent: async () => ({ session: {}, member, capabilities, viewerCapabilities: capabilities }),
+			params: { source: 'project', id: '123' },
+			platform: { env: { DB: { prepare } } }
+		} as unknown as Parameters<typeof details>[0]);
+		if (!open && !assigned) await expect(result).rejects.toMatchObject({ status: 404 });
+		else
+			await expect(result).resolves.toMatchObject({
+				canEdit: false,
+				projectEmailForwarding: null,
+				record: { id: '123', record: { tasks: [{ id: '5' }] } },
+				submissionGroups: [],
+				volunteerTasks: open ? [{ task_id: '5' }] : []
+			});
+	}
+);

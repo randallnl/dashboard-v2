@@ -133,7 +133,10 @@
 			<InventoryPanel admin={viewerCapabilities.isAdmin && !isViewingAs} />
 		{/key}
 	{:else if activeSubpage === 'retail'}
-		<RetailPanel canManage={viewerCapabilities.isAdmin && !isViewingAs} />
+		<RetailPanel
+			canProcess={viewerCapabilities.canProcessRetail && !isViewingAs}
+			canManage={viewerCapabilities.isAdmin && !isViewingAs}
+		/>
 	{:else if activeSubpage === 'resources'}
 		<div class="colab-hub-content colab-resources-content">
 			<article class="resources-card dashboard-top-resources" id="resources">

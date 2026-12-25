@@ -15,6 +15,9 @@
 	const projectCreationFormUrl =
 		'https://forms.monday.com/forms/149614b6ad962b636bea5cb12b764e54?r=use1';
 	let showCompleted = $state(false);
+	const assigned = $derived(
+		data.assignments.filter((project) => showCompleted || !isCompletedProject(project.status))
+	);
 	const calendarProjects = $derived(
 		showCompleted
 			? data.projects
@@ -58,6 +61,31 @@
 
 	<main class="projects-main" id="main-content">
 		{#if !data.manager}
+			{#if data.assignments.length}
+				<section class="assigned" aria-labelledby="my-projects">
+					<div class="view-controls">
+						<h2 id="my-projects">My projects</h2>
+						{#if data.assignments.some((project) => isCompletedProject(project.status))}
+							<label
+								><input type="checkbox" bind:checked={showCompleted} /> Show completed projects</label
+							>
+						{/if}
+					</div>
+					<div class="assigned-list">
+						{#each assigned as project (project.id)}
+							<a href={resolve('/items/[source]/[id]', { source: 'project', id: project.id })}>
+								<span><b>{project.hosting ? 'Host' : 'Volunteer'}</b>{project.status}</span>
+								<strong>{project.title} →</strong>
+								<small
+									>{[project.dateValue || 'Date TBD', project.location]
+										.filter(Boolean)
+										.join(' · ')}</small
+								>
+							</a>
+						{:else}<p>All your assigned projects are complete.</p>{/each}
+					</div>
+				</section>
+			{/if}
 			<VolunteerOpportunities
 				readOnly={data.isViewingAs}
 				opportunities={data.opportunities}
@@ -157,6 +185,53 @@
 </div>
 
 <style>
+	.assigned {
+		margin: 0 auto 2rem;
+		width: min(100%, var(--workspace-center));
+		color: #194639;
+	}
+	.assigned h2 {
+		font-size: 1.4rem;
+		max-width: none;
+		margin: 0;
+	}
+	.assigned-list {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+		gap: 0.8rem;
+		margin-top: 1rem;
+	}
+	.assigned-list a {
+		display: grid;
+		align-content: start;
+		gap: 0.6rem;
+		background: white;
+		border: 1px solid #cadacc;
+		border-radius: 1rem;
+		padding: 1rem;
+		text-decoration: none;
+		color: inherit;
+		overflow-wrap: anywhere;
+	}
+	.assigned-list a:hover,
+	.assigned-list a:focus-visible {
+		border-color: #194639;
+	}
+	.assigned-list span {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.55rem;
+		align-items: center;
+		font-size: 0.8rem;
+	}
+	.assigned-list b {
+		background: #e4f2dd;
+		border-radius: 2rem;
+		padding: 0.25rem 0.65rem;
+	}
+	.assigned-list small {
+		font-size: 0.9rem;
+	}
 	.view-controls {
 		display: flex;
 		align-items: center;

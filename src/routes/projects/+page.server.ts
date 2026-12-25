@@ -1,3 +1,4 @@
+import { assignedProjects } from '$lib/server/project-access';
 import { isCompletedProject } from '$lib/project-status';
 import { listOpportunities, taskSignup } from '$lib/server/volunteer-tasks';
 import { error } from '@sveltejs/kit';
@@ -10,8 +11,13 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 		error(401, 'Authentication required');
 	}
 	const manager = layout.capabilities?.canManageProjects && !layout.isViewingAs;
-	const opportunities =
-		!manager && platform?.env.DB ? await listOpportunities(platform.env.DB, layout.member.id) : [];
+	const [opportunities, assignments] =
+		!manager && platform?.env.DB
+			? await Promise.all([
+					listOpportunities(platform.env.DB, layout.member.id),
+					assignedProjects(platform.env.DB, layout.member.id)
+				])
+			: [[], []];
 	const records =
 		manager && platform?.env.DB
 			? await new ProjectEventRepository(platform.env.DB).list({
@@ -35,6 +41,7 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 		member: layout.member,
 		manager,
 		opportunities,
+		assignments,
 		isViewingAs: layout.isViewingAs,
 		capabilities: layout.capabilities,
 		viewerCapabilities: layout.viewerCapabilities,

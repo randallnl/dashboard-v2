@@ -22,6 +22,7 @@ export type MemberCapabilities = {
 	isRetailOnly: boolean;
 	canViewAdminTools: boolean;
 	canManageProjects: boolean;
+	canProcessRetail: boolean;
 	canViewShifts: boolean;
 	canViewOpenOrders: boolean;
 	canSubmitCommunityEvents: boolean;

@@ -1,0 +1,50 @@
+import { isVolunteerMember } from '$lib/auth/capabilities';
+import type { Member, MemberCapabilities, ProjectEventRecord } from '$lib/types/domain';
+
+// Hosts also appear as attendees. Only an explicit volunteer role or host assignment
+// establishes access to a closed project. Never match a community event by ID alone.
+const assignments = `
+ SELECT event_id, 1 AS hosting FROM project_event_hosts
+ WHERE source='project' AND member_id=?1
+ UNION ALL
+ SELECT event_id, 0 AS hosting FROM event_volunteer_signups
+ WHERE source='project' AND member_id=?1 AND status='Signed up'`;
+
+type AssignedProject = Pick<
+	ProjectEventRecord,
+	'id' | 'title' | 'status' | 'dateValue' | 'location'
+> & { hosting: number };
+
+export async function assignedProjects(db: D1Database, memberId: string) {
+	const rows = await db
+		.prepare(
+			`
+ WITH assigned AS (${assignments})
+ SELECT p.id,p.title,p.status,p.date_value AS dateValue,p.location,MAX(a.hosting) AS hosting
+ FROM assigned a JOIN project_event_records p ON p.source='project' AND p.id=a.event_id
+ GROUP BY p.id
+ ORDER BY CASE WHEN p.date_value >= date('now') THEN 0 WHEN p.date_value='' THEN 1 ELSE 2 END,
+ CASE WHEN p.date_value >= date('now') THEN p.date_value END,
+ p.date_value DESC,p.title COLLATE NOCASE`
+		)
+		.bind(memberId)
+		.all<AssignedProject>();
+	return rows.results;
+}
+
+export async function canViewProject(
+	db: D1Database,
+	record: Pick<ProjectEventRecord, 'id' | 'source' | 'adminOnly' | 'openToVolunteers'>,
+	member: Pick<Member, 'id' | 'membershipType'>,
+	capabilities: Pick<MemberCapabilities, 'isAdmin' | 'canManageProjects'>
+) {
+	if (record.source !== 'project') return !record.adminOnly || capabilities.isAdmin;
+	if (capabilities.canManageProjects || capabilities.isAdmin || record.openToVolunteers)
+		return true;
+	if (!record.adminOnly && !isVolunteerMember(member)) return true;
+	const assigned = await db
+		.prepare(`SELECT 1 FROM (${assignments}) WHERE event_id=?2 LIMIT 1`)
+		.bind(member.id, record.id)
+		.first();
+	return !!assigned;
+}

@@ -1,4 +1,4 @@
-import {isVolunteerMember} from '$lib/auth/capabilities';
+import { canViewProject } from '$lib/server/project-access';
 import { error, json } from '@sveltejs/kit';
 import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
 import { ProjectEventRepository } from '$lib/server/db';
@@ -13,8 +13,7 @@ export const GET: RequestHandler = async ({ params, platform, locals }) => {
 	if (!project) error(404);
 	if (project.record.selectedPosterFileId !== params.fileId) {
 		const context = await loadMemberContext({ env, session: locals.session });
-		if(isVolunteerMember(context.member) && !project.openToVolunteers)error(404);
-		if (project.adminOnly && !project.openToVolunteers && !context.viewerCapabilities.canManageProjects && !context.viewerCapabilities.isAdmin) error(404);
+		if (!(await canViewProject(env.DB, project, context.member, context.capabilities))) error(404);
 	}
 	const image = await env.FINANCE_DRIVE.fetch('https://finance-drive.internal/project-image/' +
 		encodeURIComponent(params.projectId) + '/' + encodeURIComponent(params.fileId));

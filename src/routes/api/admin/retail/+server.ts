@@ -22,25 +22,35 @@ function httpUrl(value: unknown): string {
 	}
 }
 
-async function payload(repository: RetailRepository) {
+async function retailAccess({ locals, platform }: Parameters<RequestHandler>[0]) {
+	const context = await loadMemberContext({ session: locals.session, env: platform?.env });
+	requireWritableMemberView(context);
+	if (!context.viewerCapabilities.canProcessRetail) error(403, 'CoLab retail access required.');
+	return context;
+}
+
+async function payload(repository: RetailRepository, admin: boolean) {
 	const [orders, instructions] = await Promise.all([
 		repository.list(),
 		repository.listInstructions()
 	]);
-	return json({ orders, instructions }, { headers: { 'cache-control': 'private, no-store' } });
+	// Faire notes can contain the full forwarded email, including sign-in links.
+	const visibleOrders = admin ? orders : orders.map((order) => ({ ...order, notes: '' }));
+	return json(
+		{ orders: visibleOrders, instructions },
+		{ headers: { 'cache-control': 'private, no-store' } }
+	);
 }
-export const GET: RequestHandler = async ({ locals, platform }) => {
-	const context = await loadMemberContext({ session: locals.session, env: platform?.env });
-	requireAdmin(context);
-	requireWritableMemberView(context);
-	return payload(new RetailRepository(platform!.env.DB));
+export const GET: RequestHandler = async (event) => {
+	const context = await retailAccess(event);
+	return payload(new RetailRepository(event.platform!.env.DB), context.viewerCapabilities.isAdmin);
 };
-export const POST: RequestHandler = async ({ request, locals, platform }) => {
-	const context = await loadMemberContext({ session: locals.session, env: platform?.env });
-	requireAdmin(context);
-	requireWritableMemberView(context);
+export const POST: RequestHandler = async (event) => {
+	const context = await retailAccess(event);
+	const { request, platform } = event;
 	const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
 	if (!body || typeof body !== 'object') error(400, 'Invalid request.');
+	if (body.action !== 'step') requireAdmin(context);
 	const repository = new RetailRepository(platform!.env.DB, context.viewer.preferredName);
 	if (body.action === 'create') {
 		const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -129,5 +139,5 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			error(400, 'Invalid retail order.');
 		if (!(await repository.remove(body.id))) error(404, 'Retail order not found.');
 	} else error(400, 'Unknown retail action.');
-	return payload(repository);
+	return payload(repository, context.viewerCapabilities.isAdmin);
 };
