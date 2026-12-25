@@ -58,6 +58,15 @@ export async function canUseProjectTools(
 	isViewingAs: boolean
 ) {
 	if (isViewingAs) return false;
+	return canViewProjectTools(db, projectId, memberId, canManageProjects);
+}
+
+export async function canViewProjectTools(
+	db: D1Database,
+	projectId: string,
+	memberId: string,
+	canManageProjects: boolean
+) {
 	if (canManageProjects) return true;
 	const volunteer = await db
 		.prepare(

@@ -10,13 +10,21 @@ const reply = (data: unknown) => json(data, { headers: { 'cache-control': 'priva
 async function access({ locals, platform, url }: RequestEvent, write = false) {
 	const env = platform!.env;
 	const context = await loadMemberContext({ session: locals.session, env });
-	const manager = context.viewerCapabilities.canManageProjects;
-	if (write || context.isViewingAs) requireProjectManager(context);
+	if (write) requireProjectManager(context);
+	const manager = context.viewerCapabilities.canManageProjects && !context.isViewingAs;
 	const group = url.searchParams.get('group') || '';
 	const id = url.searchParams.get('item') || '';
 	if (group.length > 200 || (id && (!group || !/^\d{1,30}$/.test(id))))
 		error(400, 'Invalid submission selection.');
-	const allowed = manager ? null : await assignedSubmissionGroups(env.DB, context.viewer.id);
+	const allowed = manager
+		? null
+		: context.isViewingAs && context.capabilities.canManageProjects
+			? (
+					await env.DB.prepare(
+						'SELECT group_id AS id,group_title AS title,project_id AS projectId FROM submission_project_links ORDER BY group_title COLLATE NOCASE'
+					).all<{ id: string; title: string; projectId: string }>()
+				).results
+			: await assignedSubmissionGroups(env.DB, context.member.id);
 	if (allowed && (!allowed.length || (group && !allowed.some((g) => g.id === group))))
 		error(403, 'An assignment on the linked project is required.');
 	const directory = new SubmissionDirectory(

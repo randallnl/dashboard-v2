@@ -921,7 +921,12 @@
 	>
 		{#if data.showProjectTools || data.submissionGroups.length}
 			<aside class="project-detail-rail project-detail-tools" aria-label="Project tools">
-				{#if data.projectEmailForwarding}
+				{#if data.readOnly && data.showProjectTools && !data.projectEmailForwarding}
+					<section class="project-email-forwarding">
+						<p class="eyebrow">Email to project</p>
+						<p>The address will be created when a team member opens this project outside preview.</p>
+					</section>
+				{:else if data.projectEmailForwarding}
 					<section
 						class="project-email-forwarding"
 						aria-labelledby="project-email-forwarding-title"
@@ -936,7 +941,7 @@
 							this project’s shared Drive folder.
 						</p>
 						<div class="project-email-forwarding-actions">
-							{#if projectEmailMailto}
+							{#if projectEmailMailto && !data.readOnly}
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 								<a href={projectEmailMailto}>Start an email</a>{/if}
 							<button type="button" onclick={() => void copyProjectEmailAddress()}
@@ -998,14 +1003,14 @@
 								type="button"
 								class="secondary-action"
 								onclick={() => void prepareProjectDriveFolder()}
-								disabled={preparingProjectDriveFolder}
+								disabled={data.readOnly || preparingProjectDriveFolder}
 								>{preparingProjectDriveFolder ? 'Refreshing…' : 'Refresh Drive files'}</button
 							>
 						{:else}
 							<button
 								type="button"
 								onclick={() => void prepareProjectDriveFolder()}
-								disabled={preparingProjectDriveFolder}
+								disabled={data.readOnly || preparingProjectDriveFolder}
 								>{preparingProjectDriveFolder
 									? 'Creating…'
 									: 'Create Google Drive folder'}</button

@@ -60,7 +60,7 @@
 	</header>
 
 	<main class="projects-main" id="main-content">
-		{#if !data.manager && openReviews && !data.isViewingAs}
+		{#if !data.manager && openReviews}
 			<section class="projects-primary-rail">
 				<a href={resolve('/projects')}>← My projects</a>
 				{#key page.url.search}

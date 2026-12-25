@@ -52,6 +52,8 @@ const board = {
 function setup(manager = true, as = false, query = 'group=zine&item=12') {
 	vi.mocked(loadMemberContext).mockResolvedValueOnce({
 		viewerCapabilities: { canManageProjects: manager },
+		member: { id: as ? 'target' : '99' },
+		capabilities: { canManageProjects: manager && !as },
 		isViewingAs: as,
 		viewer: { preferredName: 'Jo', id: '99' }
 	} as MemberContext);
@@ -127,6 +129,17 @@ describe('project submission review', () => {
 		all.mockResolvedValueOnce({ results: [{ id: 'zine' }] });
 		await expect(POST(event({ kind }))).rejects.toMatchObject({ status: 403 });
 		expect(monday).not.toHaveBeenCalled();
+	});
+	it('uses the viewed member for preview access and omits review history', async () => {
+		const { all, event, bind, monday } = setup(true, true);
+		all.mockResolvedValueOnce({ results: [{ id: 'zine' }] });
+		monday.mockResolvedValueOnce({ items: [item] });
+		expect(await (await GET(event())).json()).toMatchObject({
+			history: [],
+			submission: { name: 'Artist', mondayUrl: '' }
+		});
+		expect(bind).toHaveBeenCalledWith('target', '');
+		expect(all).toHaveBeenCalledOnce();
 	});
 	it('returns active Monday labels for managers', async () => {
 		const { monday, event } = setup(true, false, '');

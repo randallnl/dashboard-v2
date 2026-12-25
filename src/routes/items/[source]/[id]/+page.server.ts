@@ -14,7 +14,7 @@ import { attendeeEmails } from '$lib/server/monday/events';
 import type { ProjectEventSource } from '$lib/types/domain';
 import {
 	assignedSubmissionGroups,
-	canUseProjectTools,
+	canViewProjectTools,
 	canViewProject
 } from '$lib/server/project-access';
 import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
@@ -28,12 +28,17 @@ function projectEmailAddress(token: string): string {
 	return `${localPart}+${token}@${domain}`;
 }
 
-async function projectEmailToken(db: D1Database, projectId: string): Promise<string> {
+async function projectEmailToken(
+	db: D1Database,
+	projectId: string,
+	readOnly: boolean
+): Promise<string> {
 	const existing = await db
 		.prepare(`SELECT inbox_token FROM project_email_addresses WHERE project_id = ?1 LIMIT 1`)
 		.bind(projectId)
 		.first<{ inbox_token: string }>();
 	if (existing?.inbox_token) return existing.inbox_token;
+	if (readOnly) return '';
 
 	const now = new Date().toISOString();
 	for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -80,14 +85,15 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 	const volunteerTasks = openProject ? await projectVolunteerTasks(db, record.id) : [];
 	const showProjectTools =
 		source === 'project' &&
-		(await canUseProjectTools(
+		(await canViewProjectTools(
 			db,
 			record.id,
 			layout.member.id,
-			layout.viewerCapabilities.canManageProjects,
-			layout.isViewingAs
+			layout.capabilities.canManageProjects
 		));
-	const projectEmailInboxToken = showProjectTools ? await projectEmailToken(db, record.id) : '';
+	const projectEmailInboxToken = showProjectTools
+		? await projectEmailToken(db, record.id, !!layout.isViewingAs)
+		: '';
 	const quickLinkIncluded =
 		source === 'project' && canEdit
 			? (await new QuickLinkRepository(db).listProjectIds()).includes(record.id)
@@ -118,7 +124,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		projectDriveFolder,
 		projectDriveFiles
 	] = await Promise.all([
-		source === 'project' && canEdit
+		source === 'project' && layout.capabilities.canManageProjects
 			? db
 					.prepare(
 						'SELECT group_id AS id,group_title AS title FROM submission_project_links WHERE project_id=? ORDER BY group_title COLLATE NOCASE'
@@ -126,9 +132,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 					.bind(record.id)
 					.all<{ id: string; title: string }>()
 					.then((r) => r.results)
-			: source === 'project' &&
-				  !layout.isViewingAs &&
-				  (showProjectTools || host?.memberId === layout.member.id)
+			: source === 'project' && (showProjectTools || host?.memberId === layout.member.id)
 				? assignedSubmissionGroups(db, layout.member.id, record.id)
 				: [],
 		host?.memberId ? memberRepository.findById(host.memberId) : Promise.resolve(null),

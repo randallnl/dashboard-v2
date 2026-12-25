@@ -70,16 +70,20 @@ it('allows anonymous browsing of listings while requiring login for project deta
 });
 
 it.each([
-	[0, false],
-	[1, false],
-	[0, true],
-	[1, true]
+	[0, false, false, 'Volunteer'],
+	[1, false, false, 'Volunteer'],
+	[0, true, false, 'Volunteer'],
+	[1, true, false, 'Volunteer'],
+	[1, false, true, 'Volunteer'],
+	[0, true, true, 'Volunteer'],
+	[0, true, true, 'Key Holder'],
+	[0, false, true, 'Key Holder']
 ] as const)(
-	'checks volunteer detail access with open flag %i and assignment %s',
-	async (open, assigned) => {
+	'checks volunteer detail access with open flag %i and assignment %s in preview %s for %s',
+	async (open, assigned, preview, membershipType) => {
 		const member = {
 			id: 'member',
-			membershipType: 'Volunteer',
+			membershipType,
 			email: 'volunteer@example.org',
 			otherEmails: []
 		};
@@ -119,20 +123,28 @@ it.each([
 			})
 		});
 		const result = details({
-			parent: async () => ({ session: {}, member, capabilities, viewerCapabilities: capabilities }),
+			parent: async () => ({
+				session: {},
+				member,
+				capabilities,
+				isViewingAs: preview,
+				viewerCapabilities: preview ? memberCapabilities({ membershipType: 'Admin' }) : capabilities
+			}),
 			params: { source: 'project', id: '123' },
 			platform: { env: { DB: { prepare } } }
 		} as unknown as Parameters<typeof details>[0]);
-		if (!open && !assigned) await expect(result).rejects.toMatchObject({ status: 404 });
+		const tools = assigned || capabilities.canManageProjects;
+		if (!open && !tools) await expect(result).rejects.toMatchObject({ status: 404 });
 		else
 			await expect(result).resolves.toMatchObject({
 				canEdit: false,
-				showProjectTools: assigned,
-				projectEmailForwarding: assigned
+				showProjectTools: tools,
+				readOnly: preview,
+				projectEmailForwarding: tools
 					? { address: 'projects+mock-token@nhsolidarityecosystem.com' }
 					: null,
 				record: { id: '123', record: { tasks: [{ id: '5' }] } },
-				submissionGroups: assigned ? [{ id: 'abc', title: 'Market' }] : [],
+				submissionGroups: tools ? [{ id: 'abc', title: 'Market' }] : [],
 				volunteerTasks: open ? [{ task_id: '5' }] : []
 			});
 	}
