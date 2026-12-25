@@ -24,8 +24,7 @@ function httpUrl(value: unknown): string {
 
 async function retailAccess({ locals, platform }: Parameters<RequestHandler>[0]) {
 	const context = await loadMemberContext({ session: locals.session, env: platform?.env });
-	requireWritableMemberView(context);
-	if (!context.viewerCapabilities.canProcessRetail) error(403, 'CoLab retail access required.');
+	if (!context.capabilities.canProcessRetail) error(403, 'CoLab retail access required.');
 	return context;
 }
 
@@ -43,10 +42,14 @@ async function payload(repository: RetailRepository, admin: boolean) {
 }
 export const GET: RequestHandler = async (event) => {
 	const context = await retailAccess(event);
-	return payload(new RetailRepository(event.platform!.env.DB), context.viewerCapabilities.isAdmin);
+	return payload(
+		new RetailRepository(event.platform!.env.DB),
+		context.viewerCapabilities.isAdmin && !context.isViewingAs
+	);
 };
 export const POST: RequestHandler = async (event) => {
 	const context = await retailAccess(event);
+	requireWritableMemberView(context);
 	const { request, platform } = event;
 	const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
 	if (!body || typeof body !== 'object') error(400, 'Invalid request.');

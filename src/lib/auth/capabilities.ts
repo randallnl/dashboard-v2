@@ -9,7 +9,7 @@ export function isVolunteerMember(member: Pick<Member, 'membershipType'>) {
 }
 
 // Current Monday labels and earlier CoLab membership names.
-const retailProcessors = new Set([
+const coLabMemberships = new Set([
 	'colab member',
 	'colab membership',
 	'colab only member',
@@ -20,6 +20,13 @@ const retailProcessors = new Set([
 	'key holder',
 	'keyholder'
 ]);
+
+export function isCoLabMember(member: Pick<Member, 'membershipType'>) {
+	const membershipType = normalizedMembershipType(member);
+	return coLabMemberships.has(
+		membershipType.replace(/\s*\(\s*/gu, '(').replace(/\s*\+\s*/gu, ' + ')
+	);
+}
 
 export function memberCapabilities(member: Pick<Member, 'membershipType'>): MemberCapabilities {
 	const membershipType = normalizedMembershipType(member);
@@ -41,9 +48,7 @@ export function memberCapabilities(member: Pick<Member, 'membershipType'>): Memb
 		isAdmin,
 		isRetailOnly,
 		canViewAdminTools: isAdmin,
-		canProcessRetail:
-			isAdmin ||
-			retailProcessors.has(membershipType.replace(/\s*\(\s*/gu, '(').replace(/\s*\+\s*/gu, ' + ')),
+		canProcessRetail: isAdmin || isCoLabMember(member),
 		canManageProjects,
 		canViewShifts: !isRetailOnly,
 		canViewOpenOrders: !isRetailOnly,

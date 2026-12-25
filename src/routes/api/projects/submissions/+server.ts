@@ -1,6 +1,10 @@
 import { assignedSubmissionGroups } from '$lib/server/project-access';
 import { error, json, isHttpError } from '@sveltejs/kit';
-import { loadMemberContext, requireProjectManager } from '$lib/server/auth/member-context';
+import {
+	loadMemberContext,
+	requireAdmin,
+	requireWritableMemberView
+} from '$lib/server/auth/member-context';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { SubmissionDirectory } from '$lib/server/monday/submissions';
 import type { ReviewEntry } from '$lib/submissions';
@@ -10,23 +14,29 @@ const reply = (data: unknown) => json(data, { headers: { 'cache-control': 'priva
 async function access({ locals, platform, url }: RequestEvent, write = false) {
 	const env = platform!.env;
 	const context = await loadMemberContext({ session: locals.session, env });
-	if (write) requireProjectManager(context);
-	const manager = context.viewerCapabilities.canManageProjects && !context.isViewingAs;
+	if (write) {
+		requireWritableMemberView(context);
+		requireAdmin(context);
+	}
+	const admin = context.viewerCapabilities.isAdmin && !context.isViewingAs;
 	const group = url.searchParams.get('group') || '';
 	const id = url.searchParams.get('item') || '';
 	if (group.length > 200 || (id && (!group || !/^\d{1,30}$/.test(id))))
 		error(400, 'Invalid submission selection.');
-	const allowed = manager
+	const allowed = admin
 		? null
-		: context.isViewingAs && context.capabilities.canManageProjects
+		: context.isViewingAs && context.capabilities.isAdmin
 			? (
 					await env.DB.prepare(
 						'SELECT group_id AS id,group_title AS title,project_id AS projectId FROM submission_project_links ORDER BY group_title COLLATE NOCASE'
 					).all<{ id: string; title: string; projectId: string }>()
 				).results
-			: await assignedSubmissionGroups(env.DB, context.member.id);
+			: await assignedSubmissionGroups(env.DB, context.member);
 	if (allowed && (!allowed.length || (group && !allowed.some((g) => g.id === group))))
-		error(403, 'An assignment on the linked project is required.');
+		error(
+			403,
+			'CoLab membership and a confirmed volunteer assignment on the linked project are required.'
+		);
 	const directory = new SubmissionDirectory(
 		new MondayClient(await mondayToken(env.MONDAY_API_TOKEN))
 	);

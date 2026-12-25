@@ -12,7 +12,10 @@ afterEach(() => vi.restoreAllMocks());
 
 function request(membershipType: string, action?: string, isViewingAs = false, complete = true) {
 	vi.mocked(loadMemberContext).mockResolvedValueOnce({
-		viewerCapabilities: memberCapabilities({ membershipType }),
+		capabilities: memberCapabilities({ membershipType }),
+		viewerCapabilities: memberCapabilities({
+			membershipType: isViewingAs ? 'Admin' : membershipType
+		}),
 		isViewingAs,
 		viewer: { id: 'member-1', preferredName: 'Lee' }
 	} as MemberContext);
@@ -101,8 +104,13 @@ describe('CoLab retail permissions', () => {
 			await expect(request(type, 'step')).rejects.toMatchObject({ status: 403 });
 		}
 	);
-	it('blocks access while viewing as another member', async () => {
-		await expect(request('Admin', undefined, true)).rejects.toMatchObject({ status: 403 });
+	it('previews only eligible member checklists without private notes or writes', async () => {
+		mockOrders();
+		await expect(request('Volunteer', undefined, true)).rejects.toMatchObject({ status: 403 });
+		expect(await (await request('Key Holder', undefined, true)).json()).toMatchObject({
+			orders: [{ notes: '' }]
+		});
+		await expect(request('Key Holder', 'step', true)).rejects.toMatchObject({ status: 403 });
 		await expect(request('Admin', 'step', true)).rejects.toMatchObject({ status: 403 });
 	});
 	it('preserves admin access to intake notes', async () => {

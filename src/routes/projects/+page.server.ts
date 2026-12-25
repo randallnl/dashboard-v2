@@ -1,4 +1,4 @@
-import { assignedProjects } from '$lib/server/project-access';
+import { assignedProjects, assignedSubmissionGroups } from '$lib/server/project-access';
 import { isCompletedProject } from '$lib/project-status';
 import { listOpportunities, taskSignup } from '$lib/server/volunteer-tasks';
 import { error } from '@sveltejs/kit';
@@ -18,6 +18,10 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 					assignedProjects(platform.env.DB, layout.member.id)
 				])
 			: [[], []];
+	const canManageSubmissions = !!layout.capabilities?.isAdmin && !layout.isViewingAs;
+	const canViewSubmissions =
+		!!layout.capabilities?.isAdmin ||
+		!!(platform?.env.DB && (await assignedSubmissionGroups(platform.env.DB, layout.member)).length);
 	const records =
 		manager && platform?.env.DB
 			? await new ProjectEventRepository(platform.env.DB).list({
@@ -40,6 +44,8 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 	return {
 		member: layout.member,
 		manager,
+		canManageSubmissions,
+		canViewSubmissions,
 		opportunities,
 		assignments,
 		isViewingAs: layout.isViewingAs,

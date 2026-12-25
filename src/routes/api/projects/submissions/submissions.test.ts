@@ -49,11 +49,16 @@ const board = {
 		}
 	]
 };
-function setup(manager = true, as = false, query = 'group=zine&item=12') {
+function setup(
+	admin = true,
+	as = false,
+	query = 'group=zine&item=12',
+	membershipType = 'Key Holder'
+) {
 	vi.mocked(loadMemberContext).mockResolvedValueOnce({
-		viewerCapabilities: { canManageProjects: manager },
-		member: { id: as ? 'target' : '99' },
-		capabilities: { canManageProjects: manager && !as },
+		viewerCapabilities: { isAdmin: admin, canManageProjects: true },
+		member: { id: as ? 'target' : '99', membershipType },
+		capabilities: { isAdmin: admin && !as, canManageProjects: true },
 		isViewingAs: as,
 		viewer: { preferredName: 'Jo', id: '99' }
 	} as MemberContext);
@@ -96,6 +101,16 @@ describe('project submission review', () => {
 			expect(monday).not.toHaveBeenCalled();
 		}
 	});
+	it.each(['Volunteer', 'Retail Only Member', 'Archive', 'Incomplete'])(
+		'denies %s even with a volunteer assignment',
+		async (type) => {
+			const { event, all, monday } = setup(false, false, undefined, type);
+			all.mockResolvedValueOnce({ results: [{ id: 'zine' }] });
+			await expect(GET(event())).rejects.toMatchObject({ status: 403 });
+			expect(all).not.toHaveBeenCalled();
+			expect(monday).not.toHaveBeenCalled();
+		}
+	);
 	it('limits the group picker to assigned projects without reading the board', async () => {
 		const { all, bind, event, monday } = setup(false, false, '');
 		const groups = [{ id: 'zine', title: 'Zine', projectId: '42' }];
@@ -141,7 +156,7 @@ describe('project submission review', () => {
 		expect(bind).toHaveBeenCalledWith('target', '');
 		expect(all).toHaveBeenCalledOnce();
 	});
-	it('returns active Monday labels for managers', async () => {
+	it('returns active Monday labels for admins', async () => {
 		const { monday, event } = setup(true, false, '');
 		monday.mockResolvedValueOnce(board);
 		expect(await (await GET(event())).json()).toEqual({

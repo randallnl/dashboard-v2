@@ -124,7 +124,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		projectDriveFolder,
 		projectDriveFiles
 	] = await Promise.all([
-		source === 'project' && layout.capabilities.canManageProjects
+		source === 'project' && layout.capabilities.isAdmin
 			? db
 					.prepare(
 						'SELECT group_id AS id,group_title AS title FROM submission_project_links WHERE project_id=? ORDER BY group_title COLLATE NOCASE'
@@ -133,7 +133,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 					.all<{ id: string; title: string }>()
 					.then((r) => r.results)
 			: source === 'project' && (showProjectTools || host?.memberId === layout.member.id)
-				? assignedSubmissionGroups(db, layout.member.id, record.id)
+				? assignedSubmissionGroups(db, layout.member, record.id)
 				: [],
 		host?.memberId ? memberRepository.findById(host.memberId) : Promise.resolve(null),
 		memberRepository.search('', 100),

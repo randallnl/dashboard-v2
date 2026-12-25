@@ -7,7 +7,11 @@
 		type RetailOrder,
 		type RetailWorkInstruction
 	} from '$lib/retail/orders';
-	let { canProcess, canManage }: { canProcess: boolean; canManage: boolean } = $props();
+	let {
+		canProcess,
+		canManage,
+		readOnly
+	}: { canProcess: boolean; canManage: boolean; readOnly: boolean } = $props();
 	let orders = $state<RetailOrder[]>([]);
 	let instructions = $state<Record<string, RetailWorkInstruction[]>>({});
 	let loading = $state(true);
@@ -132,6 +136,9 @@
 		>
 	</header>
 	{#if canProcess}
+		{#if readOnly}<p class="muted">
+				Checklist updates are disabled while viewing another member’s dashboard.
+			</p>{/if}
 		{#if error}<p role="alert" class="retail-error">
 				{error} <button onclick={() => request()} disabled={busy}>Retry loading</button>
 			</p>{/if}
@@ -196,7 +203,7 @@
 		{#if message}<p class="retail-message" role="status">{message}</p>{/if}
 		<div class="retail-list-heading">
 			<h3>
-				Wholesale orders <span>({orders.filter((order) => !completed(order)).length} open)</span>
+				Retail intake tasks <span>({orders.filter((order) => !completed(order)).length} open)</span>
 			</h3>
 			<label class="check"
 				><input type="checkbox" bind:checked={showCompleted} /> Show completed</label
@@ -289,7 +296,7 @@
 										><input
 											type="checkbox"
 											checked={Boolean(order.steps[step.id])}
-											disabled={busy}
+											disabled={busy || readOnly}
 											onchange={(event) => {
 												const complete = event.currentTarget.checked;
 												event.currentTarget.checked = Boolean(order.steps[step.id]);

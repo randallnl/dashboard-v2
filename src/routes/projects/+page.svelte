@@ -23,7 +23,9 @@
 			? data.projects
 			: data.projects.filter((project) => !isCompletedProject(project.status))
 	);
-	const openReviews = $derived(page.url.searchParams.get('tab') === 'submissions');
+	const openReviews = $derived(
+		data.canViewSubmissions && page.url.searchParams.get('tab') === 'submissions'
+	);
 	let activeTab = $state<'projects' | 'calendar' | 'submissions'>(
 		untrack(() => (openReviews ? 'submissions' : 'projects'))
 	);
@@ -143,18 +145,18 @@
 								class:active={activeTab === 'calendar'}
 								onclick={() => (activeTab = 'calendar')}>Calendar</button
 							>
-							<button
-								id="submissions-tab"
-								type="button"
-								role="tab"
-								aria-controls="submissions-panel"
-								aria-selected={activeTab === 'submissions'}
-								class:active={activeTab === 'submissions'}
-								onclick={() => {
-									submissionsOpened = true;
-									activeTab = 'submissions';
-								}}>Submissions</button
-							>
+							{#if data.canViewSubmissions}<button
+									id="submissions-tab"
+									type="button"
+									role="tab"
+									aria-controls="submissions-panel"
+									aria-selected={activeTab === 'submissions'}
+									class:active={activeTab === 'submissions'}
+									onclick={() => {
+										submissionsOpened = true;
+										activeTab = 'submissions';
+									}}>Submissions</button
+								>{/if}
 						</div>
 
 						{#if activeTab !== 'submissions'}<label
@@ -167,10 +169,13 @@
 						aria-labelledby="submissions-tab"
 						hidden={activeTab !== 'submissions'}
 					>
-						{#if submissionsOpened}<SubmissionReview
+						{#if submissionsOpened && data.canViewSubmissions}<SubmissionReview
+								readOnly={!data.canManageSubmissions}
 								projects={data.projects}
 								initialGroup={page.url.searchParams.get('group') ?? ''}
-								initialProject={page.url.searchParams.get('project') ?? ''}
+								initialProject={data.canManageSubmissions
+									? (page.url.searchParams.get('project') ?? '')
+									: ''}
 							/>{/if}
 					</div>
 					<div

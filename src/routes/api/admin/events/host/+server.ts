@@ -51,12 +51,21 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 				record: { ...record.record, attendees: emails.join(', ') },
 				syncedAt: updatedAt
 			}),
-			new VolunteerRepository(env.DB).setVolunteer('project', record.id, member.id, false)
+			env.DB.prepare(
+				"INSERT OR IGNORE INTO event_volunteer_signups(source,event_id,member_id,status) VALUES('project',?,?,'Attendee')"
+			)
+				.bind(record.id, member.id)
+				.run()
 		]);
 	} else if (record.source === 'community') {
 		await new VolunteerRepository(env.DB).setVolunteer('community', record.id, member.id, false);
 	}
 
+	const isVolunteer =
+		record.source === 'project' &&
+		(await new VolunteerRepository(env.DB).listMemberIdsForEvent('project', record.id)).has(
+			member.id
+		);
 	const host = await new HostRepository(env.DB).upsert(
 		record.source,
 		record.id,
@@ -78,7 +87,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 						email: member.email,
 						name: member.preferredName,
 						memberId: member.id,
-						role: 'attendee'
+						role: isVolunteer ? 'volunteer' : 'attendee'
 					}
 				: null,
 			message:

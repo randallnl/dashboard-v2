@@ -418,7 +418,7 @@
 								>Review note<textarea
 									rows="3"
 									maxlength="6000"
-									placeholder="Shared with project managers in this dashboard"
+									placeholder="Shared with dashboard administrators"
 									disabled={saving}
 									value={drafts[selected] ?? ''}
 									oninput={(e) => (drafts[selected] = e.currentTarget.value)}></textarea></label

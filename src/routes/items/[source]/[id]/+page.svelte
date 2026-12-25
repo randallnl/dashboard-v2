@@ -954,10 +954,10 @@
 							</p>{/if}
 					</section>
 				{/if}
-				{#if data.canEdit || data.submissionGroups.length}
+				{#if data.isAdmin || data.submissionGroups.length}
 					<section class="project-drive-workspace" aria-label="Project submissions">
 						<p class="eyebrow">Submissions</p>
-						{#if data.canEdit}
+						{#if data.isAdmin}
 							{#each data.submissionGroups as group (group.id)}
 								<a
 									href={resolve(`/projects?tab=submissions&group=${encodeURIComponent(group.id)}`)}>Review {group.title} →</a
@@ -1970,7 +1970,7 @@
 								</button>
 							</div>{/if}
 							{#if data.isAdmin && data.record.source === 'project' && data.submissionGroups.length}
-							<small>Assign the Volunteer role to grant read-only access to submissions. Add existing volunteers again once to confirm their assignment.</small>
+							<small>Only CoLab members assigned as volunteers can view submissions. Add an existing volunteer again to confirm their assignment.</small>
 						{/if}
 						{#if attendeeMessage}<p role="status">{attendeeMessage}</p>{/if}
 					</section>

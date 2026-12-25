@@ -48,7 +48,7 @@ it.each(['Volunteer', 'Retail Only Member', 'CoLab Only Membership'])(
 			assignments: [assignment],
 			projects: []
 		});
-		expect(prepare).toHaveBeenCalledTimes(2);
+		expect(prepare).toHaveBeenCalledTimes(membershipType === 'CoLab Only Membership' ? 3 : 2);
 		expect(prepare).toHaveBeenCalledWith(expect.stringContaining('FROM open_volunteer_tasks'));
 	}
 );
@@ -114,11 +114,12 @@ it.each([
 										}
 									: null,
 				all: async () => ({
-					results: sql.includes('FROM submission_project_links')
-						? [{ id: 'abc', title: 'Market' }]
-						: sql.includes('FROM open_volunteer_tasks')
-							? [{ task_id: '5', description: 'Set up tables' }]
-							: []
+					results:
+						sql.includes('FROM submission_project_links') && assigned
+							? [{ id: 'abc', title: 'Market' }]
+							: sql.includes('FROM open_volunteer_tasks')
+								? [{ task_id: '5', description: 'Set up tables' }]
+								: []
 				})
 			})
 		});
@@ -144,7 +145,8 @@ it.each([
 					? { address: 'projects+mock-token@nhsolidarityecosystem.com' }
 					: null,
 				record: { id: '123', record: { tasks: [{ id: '5' }] } },
-				submissionGroups: tools ? [{ id: 'abc', title: 'Market' }] : [],
+				submissionGroups:
+					assigned && membershipType === 'Key Holder' ? [{ id: 'abc', title: 'Market' }] : [],
 				volunteerTasks: open ? [{ task_id: '5' }] : []
 			});
 	}
