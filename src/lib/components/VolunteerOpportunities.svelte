@@ -6,8 +6,14 @@
 	let {
 		opportunities,
 		signedIn,
+		compact = false,
 		readOnly = false
-	}: { opportunities: Opportunity[]; signedIn: boolean; readOnly?: boolean } = $props();
+	}: {
+		opportunities: Opportunity[];
+		signedIn: boolean;
+		compact?: boolean;
+		readOnly?: boolean;
+	} = $props();
 	let pending = $state('');
 	let mine = $state(false);
 	const joined = $derived(opportunities.filter((task) => task.signed_up));
@@ -22,10 +28,10 @@
 	}
 </script>
 
-<section aria-labelledby="opportunities-title">
+<section class:compact aria-labelledby="opportunities-title">
 	<div class="welcome">
 		<div>
-			<p class="eyebrow">Queerlective</p>
+			{#if !compact}<p class="eyebrow">Queerlective</p>{/if}
 			<h1 id="opportunities-title">Volunteer opportunities</h1>
 			<p class="intro">
 				Choose a task that fits your schedule. Each sign-up is for one task, so you can help with
@@ -157,6 +163,30 @@
 </section>
 
 <style>
+	.compact .welcome {
+		margin-bottom: 1rem;
+		gap: clamp(1rem, 3vw, 2rem);
+	}
+	.compact h1 {
+		margin: 0 0 0.75rem;
+		font-size: clamp(1.55rem, 3vw, 2rem);
+		line-height: 1.15;
+	}
+	.compact .intro {
+		margin: 0.5rem 0 0;
+	}
+	.compact .filters {
+		margin: 1rem 0;
+	}
+	.compact article {
+		padding: clamp(1rem, 2vw, 1.4rem);
+	}
+	@media (min-width: 45.01rem) {
+		.compact .welcome {
+			grid-template-columns: minmax(0, 1fr) min(32%, 19rem);
+		}
+	}
+
 	.welcome {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) min(38%, 26rem);

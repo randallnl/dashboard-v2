@@ -59,7 +59,7 @@
 		</div>
 	</header>
 
-	<main class="projects-main" id="main-content">
+	<main class="projects-main" class:member-projects={!data.manager} id="main-content">
 		{#if !data.manager && openReviews}
 			<section class="projects-primary-rail">
 				<a href={resolve('/projects')}>← My projects</a>
@@ -99,6 +99,7 @@
 				</section>
 			{/if}
 			<VolunteerOpportunities
+				compact
 				readOnly={data.isViewingAs}
 				opportunities={data.opportunities}
 				signedIn
@@ -197,10 +198,16 @@
 </div>
 
 <style>
+	.projects-main.member-projects {
+		width: min(var(--workspace-center), var(--workspace-width));
+		padding-top: clamp(1.5rem, 3vw, 2.5rem);
+	}
 	.assigned {
-		margin: 0 auto 2rem;
-		width: min(100%, var(--workspace-center));
+		margin-bottom: clamp(1.75rem, 4vw, 3rem);
 		color: #194639;
+	}
+	.assigned .view-controls {
+		margin-top: 0;
 	}
 	.assigned h2 {
 		font-size: 1.4rem;
@@ -209,8 +216,8 @@
 	}
 	.assigned-list {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-		gap: 0.8rem;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+		gap: 1rem;
 		margin-top: 1rem;
 	}
 	.assigned-list a {
@@ -220,7 +227,7 @@
 		background: white;
 		border: 1px solid #cadacc;
 		border-radius: 1rem;
-		padding: 1rem;
+		padding: clamp(1rem, 2vw, 1.4rem);
 		text-decoration: none;
 		color: inherit;
 		overflow-wrap: anywhere;
