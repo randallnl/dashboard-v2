@@ -58,14 +58,16 @@ function setup(manager = true, as = false, query = 'group=zine&item=12') {
 	const monday = vi
 		.spyOn(MondayClient.prototype, 'request')
 		.mockRejectedValue(new Error('Unexpected request'));
-	const run = vi.fn().mockResolvedValue({ success: true });
-	const bind = vi.fn(() => ({ run, all: async () => ({ results: [] }) }));
+	const run = vi.fn().mockResolvedValue({ success: true, meta: { changes: 1 } });
+	const first = vi.fn().mockResolvedValue({ id: '42' });
+	const all = vi.fn().mockResolvedValue({ results: [] });
+	const bind = vi.fn(() => ({ run, first, all }));
 	const url = new URL('https://example.org/api/projects/submissions?' + query);
 	function event(body?: unknown) {
 		return {
 			url,
 			locals: {},
-			platform: { env: { MONDAY_API_TOKEN: 'mock', DB: { prepare: () => ({ bind }) } } },
+			platform: { env: { MONDAY_API_TOKEN: 'mock', DB: { prepare: () => ({ bind, all }) } } },
 			request: new Request(
 				url,
 				body
@@ -78,7 +80,7 @@ function setup(manager = true, as = false, query = 'group=zine&item=12') {
 			)
 		} as unknown as Parameters<typeof POST>[0];
 	}
-	return { monday, bind, run, event };
+	return { monday, bind, run, event, first, all };
 }
 const decision = { kind: 'decision', expected: 'New', labelId: 8, label: 'Accepted' };
 describe('project submission review', () => {
@@ -96,9 +98,55 @@ describe('project submission review', () => {
 		const { monday, event } = setup(true, false, '');
 		monday.mockResolvedValueOnce(board);
 		expect(await (await GET(event())).json()).toEqual({
-			groups: board.boards[0].groups,
+			groups: [{ id: 'zine', title: 'Zine', projectId: '' }],
 			decisions: [{ id: 8, label: 'Accepted' }]
 		});
+	});
+	it('returns linked project IDs alongside current group titles', async () => {
+		const { monday, event, all } = setup(true, false, '');
+		monday.mockResolvedValueOnce(board);
+		all.mockResolvedValueOnce({ results: [{ group_id: 'zine', project_id: '42' }] });
+		expect(await (await GET(event())).json()).toMatchObject({
+			groups: [{ id: 'zine', title: 'Zine', projectId: '42' }]
+		});
+	});
+	it.each(['', '41'])(
+		'links a verified group and workspace project without modifying Monday',
+		async (expected) => {
+			const { monday, event, bind, run } = setup(true, false, 'group=zine');
+			monday.mockResolvedValueOnce(board);
+			const response = await POST(event({ kind: 'link', projectId: '42', expected }));
+			expect(await response.json()).toEqual({ projectId: '42' });
+			expect(bind.mock.calls[1]).toEqual(
+				expected ? ['42', 'Zine', 'zine', expected] : ['zine', 'Zine', '42']
+			);
+			expect(run).toHaveBeenCalledTimes(1);
+			expect(monday).toHaveBeenCalledTimes(1);
+			expect(monday.mock.calls[0][0]).toMatch(/^query/);
+		}
+	);
+	it('unlinks only the expected project', async () => {
+		const { monday, event, bind } = setup(true, false, 'group=zine');
+		await POST(event({ kind: 'link', projectId: '', expected: '42' }));
+		expect(bind).toHaveBeenCalledWith('zine', '42');
+		expect(monday).not.toHaveBeenCalled();
+	});
+	it('rejects stale changes', async () => {
+		const { event, run, monday } = setup(true, false, 'group=zine');
+		monday.mockResolvedValueOnce(board);
+		run.mockResolvedValueOnce({ meta: { changes: 0 } });
+		await expect(
+			POST(event({ kind: 'link', projectId: '42', expected: '41' }))
+		).rejects.toMatchObject({ status: 409 });
+	});
+	it.each(['zine', 'missing'])('rejects missing projects and missing groups', async (group) => {
+		const { monday, event, first, run } = setup(true, false, 'group=' + group);
+		monday.mockResolvedValueOnce(board);
+		first.mockResolvedValueOnce(null);
+		await expect(
+			POST(event({ kind: 'link', projectId: '42', expected: '' }))
+		).rejects.toMatchObject({ status: 404 });
+		expect(run).not.toHaveBeenCalled();
 	});
 	it('paginates only the chosen group, returning minimal applicant data', async () => {
 		const { monday, event } = setup(true, false, 'group=zine');

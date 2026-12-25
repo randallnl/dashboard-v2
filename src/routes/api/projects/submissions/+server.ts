@@ -30,7 +30,19 @@ function handleFailure(cause: unknown): never {
 export const GET: RequestHandler = async (event) => {
 	const { db, directory, group, id } = await access(event);
 	try {
-		if (!group) return reply(await directory.groups());
+		if (!group) {
+			const [board, links] = await Promise.all([
+				directory.groups(),
+				db
+					.prepare('SELECT group_id,project_id FROM submission_project_links')
+					.all<{ group_id: string; project_id: string }>()
+			]);
+			const projects = new Map(links.results.map((row) => [row.group_id, row.project_id]));
+			return reply({
+				...board,
+				groups: board.groups.map((g) => ({ ...g, projectId: projects.get(g.id) ?? '' }))
+			});
+		}
 		if (!id) return reply({ items: await directory.list(group) });
 		const submission = await directory.read(group, id);
 		const history = await db
@@ -46,11 +58,52 @@ export const GET: RequestHandler = async (event) => {
 };
 export const POST: RequestHandler = async (event) => {
 	const { db, reviewer, directory, group, id } = await access(event);
-	if (!id || !event.request.headers.get('content-type')?.startsWith('application/json'))
+	if (!group || !event.request.headers.get('content-type')?.startsWith('application/json'))
 		error(400, 'Select a submission.');
 	const input = (await event.request.json().catch(() => null)) as Record<string, unknown> | null;
 	if (!input) error(400, 'Invalid review.');
 	const kind = input.kind;
+	if (kind === 'link' && !id) {
+		const { projectId, expected } = input;
+		if (typeof projectId !== 'string' || typeof expected !== 'string' || projectId === expected)
+			error(400, 'Choose a different project.');
+		try {
+			let result;
+			if (!projectId) {
+				result = await db
+					.prepare('DELETE FROM submission_project_links WHERE group_id=? AND project_id=?')
+					.bind(group, expected)
+					.run();
+			} else {
+				const current = (await directory.groups()).groups.find((g) => g.id === group);
+				if (!current) error(404, 'This group is unavailable. Refresh the board.');
+				const exists = await db
+					.prepare("SELECT id FROM project_event_records WHERE source='project' AND id=?")
+					.bind(projectId)
+					.first();
+				if (!exists) error(404, 'Workspace project unavailable. Reload the page.');
+				result = expected
+					? await db
+							.prepare(
+								'UPDATE submission_project_links SET project_id=?,group_title=? WHERE group_id=? AND project_id=?'
+							)
+							.bind(projectId, current.title, group, expected)
+							.run()
+					: await db
+							.prepare(
+								'INSERT INTO submission_project_links(group_id,group_title,project_id) VALUES(?,?,?) ON CONFLICT(group_id) DO NOTHING'
+							)
+							.bind(group, current.title, projectId)
+							.run();
+			}
+			if (!result.meta.changes)
+				error(409, 'The project link changed. Refresh the board before trying again.');
+			return reply({ projectId });
+		} catch (cause) {
+			handleFailure(cause);
+		}
+	}
+	if (!id) error(400, 'Select a submission.');
 	const note = typeof input.body === 'string' ? input.body.trim() : '';
 	if (kind === 'note') {
 		if (!note || note.length > 6000) error(400, 'Enter a review note of up to 6,000 characters.');

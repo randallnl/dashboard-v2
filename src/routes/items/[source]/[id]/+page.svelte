@@ -937,7 +937,9 @@
 							this project’s shared Drive folder.
 						</p>
 						<div class="project-email-forwarding-actions">
-							{#if projectEmailMailto}<a href={projectEmailMailto}>Start an email</a>{/if}
+							{#if projectEmailMailto}
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+								<a href={projectEmailMailto}>Start an email</a>{/if}
 							<button type="button" onclick={() => void copyProjectEmailAddress()}
 								>Copy address</button
 							>
@@ -949,6 +951,19 @@
 					</section>
 				{/if}
 				{#if data.canEdit && data.record.source === 'project'}
+					<section class="project-drive-workspace" aria-label="Project submissions">
+						<p class="eyebrow">Submissions</p>
+						{#each data.submissionGroups as group (group.id)}
+							<a
+								href={resolve(`/projects?tab=submissions&group=${encodeURIComponent(group.id)}`)}>Review {group.title} →</a
+							>
+						{/each}
+						<div class="project-drive-workspace-actions">
+							<a
+								href={resolve(`/projects?tab=submissions&project=${encodeURIComponent(data.record.id)}`)}>Link a submission group</a
+							>
+						</div>
+					</section>
 					<section class="project-drive-workspace" aria-labelledby="project-drive-workspace-title">
 						<div>
 							<p class="eyebrow">Google Drive workspace</p>
@@ -1018,9 +1033,7 @@
 									>
 										{#each visibleProjectHeaderPhotos as photo (photo.url)}
 											<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-											<a
-												class="project-header-photo"
-												href={photo.url}
+											<a href={photo.url} class="project-header-photo"
 												target="_blank"
 												rel="noreferrer"
 												title={`Open ${photo.name}`}

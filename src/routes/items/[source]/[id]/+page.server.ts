@@ -107,6 +107,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 	const memberRepository = new MemberRepository(db);
 	const driveRepository = new ProjectDriveRepository(db);
 	const [
+		submissionGroups,
 		hostMember,
 		members,
 		comments,
@@ -115,6 +116,15 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		projectDriveFolder,
 		projectDriveFiles
 	] = await Promise.all([
+		source === 'project' && canEdit
+			? db
+					.prepare(
+						'SELECT group_id AS id,group_title AS title FROM submission_project_links WHERE project_id=? ORDER BY group_title COLLATE NOCASE'
+					)
+					.bind(record.id)
+					.all<{ id: string; title: string }>()
+					.then((r) => r.results)
+			: [],
 		host?.memberId ? memberRepository.findById(host.memberId) : Promise.resolve(null),
 		memberRepository.search('', 100),
 		new CommentRepository(db).list(record.source, record.id),
@@ -187,6 +197,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 		? new Set<string>()
 		: new Set(['organizerEmail', 'mondayUrl', 'itemId', 'creationLog']);
 	return {
+		submissionGroups,
 		record: {
 			...record,
 			record: Object.fromEntries(Object.entries(record.record).filter(([key]) => !hidden.has(key)))

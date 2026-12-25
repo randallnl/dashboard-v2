@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { isCompletedProject } from '$lib/project-status';
 	import SubmissionReview from '$lib/components/SubmissionReview.svelte';
 	import VolunteerOpportunities from '$lib/components/VolunteerOpportunities.svelte';
@@ -18,8 +20,11 @@
 			? data.projects
 			: data.projects.filter((project) => !isCompletedProject(project.status))
 	);
-	let activeTab = $state<'projects' | 'calendar' | 'submissions'>('projects');
-	let submissionsOpened = $state(false);
+	const openReviews = untrack(() => page.url.searchParams.get('tab') === 'submissions');
+	let activeTab = $state<'projects' | 'calendar' | 'submissions'>(
+		openReviews ? 'submissions' : 'projects'
+	);
+	let submissionsOpened = $state(openReviews);
 </script>
 
 <svelte:head>
@@ -121,7 +126,11 @@
 						aria-labelledby="submissions-tab"
 						hidden={activeTab !== 'submissions'}
 					>
-						{#if submissionsOpened}<SubmissionReview />{/if}
+						{#if submissionsOpened}<SubmissionReview
+								projects={data.projects}
+								initialGroup={page.url.searchParams.get('group') ?? ''}
+								initialProject={page.url.searchParams.get('project') ?? ''}
+							/>{/if}
 					</div>
 					<div
 						id="projects-panel"

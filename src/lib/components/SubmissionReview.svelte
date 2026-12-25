@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { beforeNavigate } from '$app/navigation';
 	import {
 		submissionUrl,
@@ -10,10 +11,20 @@
 		type Decision,
 		type SubmissionFile
 	} from '$lib/submissions';
-	let groups = $state<SubmissionGroup[]>([]),
+	type LinkedGroup = SubmissionGroup & { projectId: string };
+	let {
+		projects,
+		initialGroup,
+		initialProject
+	}: {
+		projects: { id: string; title: string; dateValue: string }[];
+		initialGroup: string;
+		initialProject: string;
+	} = $props();
+	let groups = $state<LinkedGroup[]>([]),
 		decisions = $state<Decision[]>([]),
 		items = $state<Submission[]>([]);
-	let group = $state(''),
+	let group = $state(untrack(() => initialGroup)),
 		selected = $state(''),
 		search = $state(''),
 		filter = $state('');
@@ -28,6 +39,42 @@
 		feedback = $state('');
 	let sequence = 0;
 	let showPreviews = $state(false);
+	let projectId = $state(''),
+		linkMessage = $state(''),
+		linkError = $state('');
+	const currentGroup = $derived(groups.find((g) => g.id === group));
+	const linked = $derived(projects.find((p) => p.id === currentGroup?.projectId));
+	const preferred = $derived(projects.find((p) => p.id === initialProject));
+	const options = $derived([...projects].sort((a, b) => a.title.localeCompare(b.title)));
+	async function saveLink(next: string) {
+		if (!currentGroup || busy) return;
+		const expected = currentGroup.projectId;
+		if (
+			expected &&
+			!confirm(
+				next
+					? 'Move this group to the selected project?'
+					: 'Unlink this group from its project? Submissions and review notes will stay intact.'
+			)
+		)
+			return;
+		linkMessage = '';
+		linkError = '';
+		saving = true;
+		try {
+			const result = await api<{ projectId: string }>(
+				{ group },
+				{ kind: 'link', projectId: next, expected }
+			);
+			currentGroup.projectId = result.projectId;
+			projectId = result.projectId;
+			linkMessage = next ? 'Project linked.' : 'Project unlinked.';
+		} catch (cause) {
+			linkError = cause instanceof Error ? cause.message : 'Could not save the project link.';
+		} finally {
+			saving = false;
+		}
+	}
 	const visible = $derived(
 		items.filter(
 			(row) =>
@@ -74,12 +121,15 @@
 		reading = false;
 		selected = '';
 		try {
-			const result = await api<{ groups: SubmissionGroup[]; decisions: Decision[] }>({});
+			const result = await api<{ groups: LinkedGroup[]; decisions: Decision[] }>({});
 			groups = result.groups;
 			decisions = result.decisions;
 			loaded = true;
 			if (group && groups.some((g) => g.id === group)) await loadGroup(group);
-			else group = '';
+			else {
+				if (group) problem = 'This group is no longer available on the submissions board.';
+				group = '';
+			}
 		} catch (cause) {
 			fail(cause);
 		} finally {
@@ -88,6 +138,9 @@
 	}
 	async function loadGroup(id: string) {
 		group = id;
+		linkMessage = '';
+		linkError = '';
+		projectId = preferred?.id || currentGroup?.projectId || '';
 		loading = true;
 		reading = false;
 		sequence++;
@@ -208,13 +261,15 @@
 	</div>
 	<div class="filters">
 		<label
-			>Project group<select
+			>Submission group<select
 				disabled={busy}
 				value={group}
 				onchange={(e) => loadGroup(e.currentTarget.value)}
 			>
-				<option value="">Choose a project</option>
-				{#each groups as g (g.id)}<option value={g.id}>{g.title}</option>{/each}</select
+				<option value="">Choose a group</option>
+				{#each groups as g (g.id)}<option value={g.id}
+						>{g.title}{g.projectId ? ' · Linked' : ''}</option
+					>{/each}</select
 			></label
 		>
 		<label
@@ -235,9 +290,46 @@
 			</select></label
 		>
 	</div>
+	{#if currentGroup}
+		<div class="linker">
+			<div class="actions">
+				<strong>Workspace project</strong>
+				{#if linked}
+					<a href={resolve('/items/[source]/[id]', { source: 'project', id: linked.id })}
+						>{linked.title} ↗</a
+					>
+				{:else}<small
+						>{currentGroup.projectId ? 'Linked project unavailable' : 'No project linked'}</small
+					>{/if}
+			</div>
+			<div class="actions">
+				<select aria-label="Workspace project" disabled={busy} bind:value={projectId}>
+					<option value="">Choose a workspace project</option>
+					{#each options as project (project.id)}
+						<option value={project.id}
+							>{project.title} · {project.dateValue || '#' + project.id}</option
+						>
+					{/each}
+				</select>
+				<button
+					class="primary"
+					disabled={busy || !projectId || projectId === currentGroup.projectId}
+					onclick={() => saveLink(projectId)}
+					>{currentGroup.projectId ? 'Change project' : 'Link project'}</button
+				>
+				{#if currentGroup.projectId}<button disabled={busy} onclick={() => saveLink('')}
+						>Unlink</button
+					>{/if}
+			</div>
+			{#if linkMessage}<small role="status">{linkMessage}</small>{/if}
+			{#if linkError}<p role="alert">{linkError}</p>{/if}
+		</div>
+	{:else if preferred && !loading}<p>
+			Choose a submission group to link to <strong>{preferred.title}</strong>.
+		</p>{/if}
 	{#if problem && !review}<p role="alert">{problem}</p>{/if}
 	{#if loading}<p role="status">Loading {group ? 'submissions' : 'project groups'}…</p>
-	{:else if loaded && !group && !problem}<p>
+	{:else if loaded && !group && !problem && !preferred}<p>
 			{groups.length
 				? 'Choose a Monday group to start reviewing submissions.'
 				: 'No groups found on the submissions board.'}
@@ -369,6 +461,15 @@
 </section>
 
 <style>
+	.linker {
+		display: grid;
+		gap: 0.55rem;
+		margin-bottom: 1rem;
+		font-size: 0.9rem;
+	}
+	.linker select {
+		flex: 1 1 15rem;
+	}
 	.review {
 		margin-top: 1rem;
 		color: #194639;
