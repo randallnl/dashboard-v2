@@ -292,7 +292,7 @@ export class SocialPostRepository {
 				.prepare('UPDATE social_posts SET status = ?2, updated_at = ?3 WHERE id = ?1')
 				.bind(postId, status, now),
 			this.db
-				.prepare('UPDATE social_post_channels SET status = ?2 WHERE post_id = ?1')
+				.prepare('UPDATE social_post_channels SET status = ?2 WHERE post_id = ?1 AND status != \'published\'')
 				.bind(postId, status)
 		]);
 		if (!postResult.meta.changes) return null;
@@ -367,13 +367,14 @@ export class SocialPostRepository {
 
 	private async replaceChannels(postId: string, channels: SocialPostChannel[]): Promise<void> {
 		const statements = [
-			this.db.prepare('DELETE FROM social_post_channels WHERE post_id = ?1').bind(postId),
+			this.db.prepare("DELETE FROM social_post_channels WHERE post_id = ?1 AND status != 'published'").bind(postId),
 			...channels.map((channel) =>
 				this.db
 					.prepare(
 						`INSERT INTO social_post_channels (
 							post_id, platform, body, status, scheduled_at, published_at, published_url
-						) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+						) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+						ON CONFLICT(post_id,platform) DO NOTHING`
 					)
 					.bind(
 						postId,

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import SocialAnalytics from '$lib/components/SocialAnalytics.svelte';
+	import FacebookPublisher from '$lib/components/FacebookPublisher.svelte';
+	import { contentQueue, queueStage, stages, type Stage } from '$lib/social/content-queue';
 	import { instagramFormat, prepareJpeg } from '$lib/social/instagram-image';
 	import { resolve } from '$app/paths';
 	import InstagramConnection from '$lib/components/InstagramConnection.svelte';
@@ -81,6 +84,8 @@
 	let saving = $state(false);
 	let deleting = $state(false);
 	let publishingInstagram = $state(false);
+	let publishingFacebook = $state(false);
+	let analytics = $state(false);
 	let managingAssetId = $state('');
 	let convertingAssetId = $state('');
 	let message = $state('');
@@ -118,6 +123,7 @@
 	let calendarWeekOffset = $state(0);
 
 	const selectedPost = $derived(posts.find((post) => post.id === selectedId) ?? null);
+	const facebookChannel = $derived(selectedPost?.channels.find(channel=>channel.platform==='facebook'));
 	const instagramChannel = $derived(
 		selectedPost?.channels.find((channel) => channel.platform === 'instagram') ?? null
 	);
@@ -137,12 +143,20 @@
 			mediaFiles.length +
 			(selectedPost ? 0 : selectedProjectAssetUrls.length + selectedLibraryAssetIds.length)
 	);
-	const workflowCounts = $derived.by(() => ({
-		drafts: posts.filter((post) => post.status === 'draft').length,
-		inReview: posts.filter((post) => post.status === 'review').length,
-		scheduled: posts.filter((post) => post.status === 'scheduled').length,
-		published: posts.filter((post) => post.status === 'published').length
-	}));
+	let queueSearch = $state('');
+	let queuePlatform = $state('');
+	let queueFilter = $state<Stage | ''>('');
+	let now = $state(Date.now());
+	const queue = $derived(contentQueue(posts, now, queueSearch, queuePlatform));
+	const stageKeys = Object.keys(stages) as Stage[];
+	const visibleQueue = $derived(queue.filter(item => !queueFilter || item.stage === queueFilter));
+
+	function clearQueueFilters() {
+		queueSearch = '';
+		queuePlatform = '';
+		queueFilter = '';
+	}
+
 	const visibleLibraryAssets = $derived(
 		libraryAssets.filter((asset) => {
 			const query = librarySearch.trim().toLocaleLowerCase();
@@ -268,8 +282,7 @@
 	function postTimingLabel(post: SocialPost): string {
 		if (post.status === 'scheduled') return `Scheduled ${dateLabel(post.scheduledAt)}`;
 		if (post.status === 'published') return `Published ${dateLabel(post.publishedAt)}`;
-		if (post.status === 'review') return 'Awaiting team review';
-		return 'Not scheduled yet';
+		return `Updated ${dateLabel(post.updatedAt)}`;
 	}
 
 	function libraryAssetUrl(asset: SocialLibraryAsset): string {
@@ -299,8 +312,12 @@
 		selectedPlatforms = [...selectedPlatforms, platform];
 	}
 
+	function publishedChannel(platform: SocialPlatform) {
+		return selectedPost?.channels.find(channel => channel.platform === platform && channel.status === 'published');
+	}
+
 	function channelCopy(platform: SocialPlatform): string {
-		return channelCopies[platform] ?? copy;
+		return publishedChannel(platform)?.copy ?? channelCopies[platform] ?? copy;
 	}
 
 	function channelUsesSharedCopy(platform: SocialPlatform): boolean {
@@ -318,6 +335,7 @@
 	}
 
 	function channelPreflight(platform: SocialPlatform): string[] {
+		if (publishedChannel(platform)) return ['Already live. Changes to shared copy won’t affect this channel.'];
 		const checks: string[] = [];
 		const channelText = channelCopy(platform).trim();
 		if (!channelText) checks.push('Add copy for this channel.');
@@ -348,13 +366,7 @@
 	}
 
 	function postStatusLabel(post: SocialPost): string {
-		if (post.status !== 'review') return post.status;
-		const decision = post.reviews.find(
-			(review) => review.action === 'approved' || review.action === 'changes_requested'
-		);
-		if (decision?.action === 'approved') return 'Approved';
-		if (decision?.action === 'changes_requested') return 'Changes';
-		return 'Review';
+		return stages[queueStage(post, now)];
 	}
 
 	function projectGraphicSelected(graphic: ProjectGraphic): boolean {
@@ -433,6 +445,7 @@
 	}
 
 	function confirmNewPost(nextStep: string): boolean {
+		if(publishingFacebook || publishingInstagram) return false;
 		if (!hasEditorContent()) return true;
 		return window.confirm(
 			`Start ${nextStep}? This will clear the content currently in the editor. Saved posts will remain in the content queue.`
@@ -441,6 +454,7 @@
 
 	function startIndependentPost() {
 		if (!confirmNewPost('a new independent post')) return;
+		analytics=false;
 		resetEditor();
 		focusComposer();
 	}
@@ -456,6 +470,27 @@
 		resetEditor();
 		copy = template.body('[Project name]');
 		message = `${template.label} prompt added. Tailor the bracketed prompts before review.`;
+		focusComposer();
+	}
+
+	function hasUnsavedChanges() {
+		const post = selectedPost;
+		if (!post) return hasEditorContent();
+		return Boolean(
+			mediaFiles.length || reviewNote.trim() ||
+			title !== post.title || copy !== post.copy || status !== post.status ||
+			(status === 'scheduled' && scheduledAt !== localDateTime(post.scheduledAt)) ||
+			(status === 'published' && (publishedAt !== localDateTime(post.publishedAt) || publishedUrl !== post.publishedUrl)) ||
+			selectedPlatforms.length !== post.channels.length ||
+			post.channels.some(channel => !isPlatformSelected(channel.platform) || channelCopy(channel.platform) !== channel.copy)
+		);
+	}
+
+	function selectPost(post: SocialPost) {
+		if (post.id !== selectedId) {
+			if (hasUnsavedChanges() && !window.confirm('Discard unsaved changes and open “' + post.title + '”?')) return;
+			openPost(post);
+		}
 		focusComposer();
 	}
 
@@ -610,6 +645,7 @@
 	}
 
 	async function savePost() {
+		if (publishingFacebook || publishingInstagram) return;
 		if (!title.trim() || !copy.trim()) {
 			failed = true;
 			message = 'Add a title and post copy before saving.';
@@ -663,6 +699,9 @@
 			const saved = await uploadMedia(result.post);
 			posts = [saved, ...posts.filter((post) => post.id !== saved.id)];
 			selectedId = saved.id;
+			title = saved.title;
+			copy = saved.copy;
+			channelCopies = Object.fromEntries(saved.channels.filter(channel=>channel.copy!==saved.copy).map(channel=>[channel.platform,channel.copy]));
 			mediaFiles = [];
 			if (mediaInput) mediaInput.value = '';
 			message = hasNewMedia ? 'Post saved and media uploaded.' : result.message || 'Post saved.';
@@ -782,7 +821,7 @@
 	async function publishToInstagram() {
 		const post = selectedPost;
 		if (!post || !instagramChannel || !instagramPublishableAsset) return;
-		if (instagramChannel.status === 'published') return;
+		if (instagramChannel.status === 'published' || publishingFacebook || hasUnsavedChanges()) return;
 		if (
 			!window.confirm(
 				`Publish “${post.title}” to Instagram now? The selected image and Instagram caption will be posted publicly right away.`
@@ -875,6 +914,8 @@
 		void loadPosts();
 		if (data.initialPost) openPost(data.initialPost);
 		if (data.starter || data.initialPost) focusComposer();
+		const timer = window.setInterval(() => (now = Date.now()), 30_000);
+		return () => window.clearInterval(timer);
 	});
 </script>
 
@@ -916,6 +957,12 @@
 			<button type="button" onclick={startIndependentPost}>+ New independent post</button>
 		</section>
 
+		<div class="projects-view-tabs" role="group" aria-label="Social views">
+			<button type="button" class:active={!analytics} aria-pressed={!analytics} onclick={()=>analytics=false}>Workspace</button>
+			<button type="button" class:active={analytics} aria-pressed={analytics} onclick={()=>analytics=true}>Analytics</button>
+		</div>
+		{#if analytics}<SocialAnalytics />{/if}
+		<div hidden={analytics}>
 		<section class="social-content-hub">
 			<aside class="social-tool-rail" aria-label="Content creation tools">
 				<section class="social-rail-card social-create-card" aria-labelledby="create-content-title">
@@ -1024,7 +1071,8 @@
 												type="button"
 												class:selected={post.id === selectedId}
 												class="social-calendar-post"
-												onclick={() => openPost(post)}
+												disabled={saving || publishingFacebook || publishingInstagram || deleting || reviewSaving || !!managingAssetId || !!convertingAssetId}
+ onclick={() => selectPost(post)}
 											>
 												<span>{timeLabel(post.scheduledAt)}</span><strong>{post.title}</strong>
 											</button>
@@ -1142,6 +1190,7 @@
 									<label class:chosen={isPlatformSelected(platform.value)}>
 										<input
 											type="checkbox"
+											disabled={!!publishedChannel(platform.value)}
 											checked={isPlatformSelected(platform.value)}
 											onchange={() => togglePlatform(platform.value)}
 										/>
@@ -1162,7 +1211,7 @@
 												<div>
 													<strong>{platformLabel(platform)}</strong>
 													<span
-														>{channelUsesSharedCopy(platform)
+														>{publishedChannel(platform) ? 'Published' : channelUsesSharedCopy(platform)
 															? 'Using shared copy'
 															: 'Custom version'}</span
 													>
@@ -1170,6 +1219,7 @@
 												<span>{channelCopy(platform).length} characters</span>
 											</header>
 											<textarea
+												readonly={!!publishedChannel(platform)}
 												value={channelCopy(platform)}
 												rows="4"
 												maxlength="10000"
@@ -1185,7 +1235,7 @@
 														<li>{check}</li>
 													{/each}
 												</ul>
-												{#if !channelUsesSharedCopy(platform)}
+												{#if !publishedChannel(platform) && !channelUsesSharedCopy(platform)}
 													<button type="button" onclick={() => resetChannelCopy(platform)}
 														>Use shared copy</button
 													>
@@ -1316,6 +1366,19 @@
 									</p>
 								{/if}
 							</section>
+							{#if facebookChannel}
+								{#key selectedPost.id}
+									<FacebookPublisher post={selectedPost} channel={facebookChannel}
+										busy={saving||deleting||publishingInstagram||reviewSaving}
+										dirty={hasUnsavedChanges()}
+										bind:working={publishingFacebook}
+										published={(updated)=>{
+											posts=[updated,...posts.filter(item=>item.id!==updated.id)];
+											if(selectedId===updated.id){openPost(updated);message='Published to Facebook.'}
+										}}
+									/>
+								{/key}
+							{/if}
 							{#if instagramChannel}
 								<section class="social-instagram-publish" aria-labelledby="instagram-publish-title">
 									<div>
@@ -1336,6 +1399,7 @@
 										<p>
 											Uses <strong>{instagramPublishableAsset.filename}</strong> and this channel’s caption.
 											Publishing is immediate.
+											{#if hasUnsavedChanges()}Save changes and submit any review notes before publishing.{/if}
 											{#if instagramFormat(instagramPublishableAsset) === 'png'}
 												Transparent areas will appear white on Instagram.
 											{/if}
@@ -1344,7 +1408,7 @@
 											type="button"
 											class="instagram-publish-action"
 											onclick={() => void publishToInstagram()}
-											disabled={publishingInstagram || saving || deleting}
+											disabled={publishingInstagram || publishingFacebook || saving || deleting || hasUnsavedChanges()}
 										>{publishingInstagram ? 'Publishing to Instagram…' : 'Publish to Instagram now'}</button
 										>
 									{:else}
@@ -1382,27 +1446,27 @@
 										<button
 											type="button"
 											onclick={() => void requestReview()}
-											disabled={saving || reviewSaving}>Request review</button
+											disabled={saving || reviewSaving || publishingFacebook || publishingInstagram}>Request review</button
 										>
 									{:else}
 										<button
 											type="button"
 											class="approve-action"
 											onclick={() => void saveReview('approved')}
-											disabled={reviewSaving}>Approve</button
+											disabled={reviewSaving || publishingFacebook || publishingInstagram}>Approve</button
 										>
 										<button
 											type="button"
 											class="secondary-action"
 											onclick={() => void saveReview('changes_requested')}
-											disabled={reviewSaving}>Request changes</button
+											disabled={reviewSaving || publishingFacebook || publishingInstagram}>Request changes</button
 										>
 									{/if}
 									<button
 										type="button"
 										class="secondary-action"
 										onclick={() => void saveReview('commented')}
-										disabled={reviewSaving || !reviewNote.trim()}>Add comment</button
+										disabled={reviewSaving || publishingFacebook || publishingInstagram || !reviewNote.trim()}>Add comment</button
 									>
 								</div>
 								{#if selectedPost.reviews.length}
@@ -1425,21 +1489,21 @@
 						{/if}
 
 						<div class="social-editor-actions">
-							<button type="submit" disabled={saving || deleting || publishingInstagram}
+							<button type="submit" disabled={saving || deleting || publishingFacebook || publishingInstagram}
 								>{saving ? 'Saving…' : formLabel}</button
 							>
 							<button
 								type="button"
 								class="secondary-action"
 								onclick={copyToClipboard}
-								disabled={!copy.trim() || deleting || publishingInstagram}>Copy text</button
+								disabled={!copy.trim() || deleting || publishingFacebook || publishingInstagram}>Copy text</button
 							>
 							{#if canDeletePost(selectedPost)}
 								<button
 									type="button"
 									class="danger-action"
 									onclick={() => void deleteUnpublishedPost()}
-									disabled={saving || deleting || publishingInstagram}
+									disabled={saving || deleting || publishingFacebook || publishingInstagram}
 									>{deleting
 										? 'Deleting…'
 										: selectedPost.status === 'scheduled'
@@ -1458,58 +1522,20 @@
 								{message}
 							</p>{/if}
 						<p class="social-integration-note">
-							Scheduled posts stay in this shared queue. Instagram publishing is available for a
-							saved post with Instagram selected and a JPG or PNG attached.
+							Scheduled posts stay in the queue until someone publishes them. Facebook supports text or one JPG or PNG. Instagram requires one JPG or PNG.
 						</p>
 					</form>
 				</section>
 			</div>
 
 			<aside class="social-context-rail" aria-label="Publishing context">
-				<section
-					class="social-rail-card social-workflow-summary"
-					aria-labelledby="workflow-summary-title"
-				>
-					<p class="eyebrow">At a glance</p>
-					<h2 id="workflow-summary-title">Publishing status</h2>
-					<dl>
-						<div>
-							<dt>Drafts</dt>
-							<dd>{workflowCounts.drafts}</dd>
-						</div>
-						<div>
-							<dt>In review</dt>
-							<dd>{workflowCounts.inReview}</dd>
-						</div>
-						<div>
-							<dt>Scheduled</dt>
-							<dd>{workflowCounts.scheduled}</dd>
-						</div>
-						<div>
-							<dt>Published</dt>
-							<dd>{workflowCounts.published}</dd>
-						</div>
-					</dl>
-				</section>
-
-				<section class="social-rail-card social-scheduling-note">
-					<p class="eyebrow">Planning cue</p>
-					<h2>Give it a next step</h2>
-					<p>
-						Keep posts in Draft while shaping them, move them to Review for feedback, then set a
-						publish time when they are ready.
-					</p>
-				</section>
-
-				<InstagramConnection />
-
 				<section class="social-posts" aria-labelledby="social-posts-title">
 					<div class="social-list-heading">
 						<div>
-							<p class="eyebrow">All content</p>
+							<p class="eyebrow">Publishing plan</p>
 							<h2 id="social-posts-title">Content queue</h2>
 						</div>
-						<span>{posts.length}</span>
+						<span aria-live="polite">{visibleQueue.length}</span>
 					</div>
 					{#if loading}
 						<p class="social-empty">Loading the team’s drafts…</p>
@@ -1523,14 +1549,38 @@
 							No social posts yet. Create a draft from scratch or start with a project.
 						</p>
 					{:else}
+						<div class="queue-tools">
+							<input type="search" aria-label="Search the content queue" placeholder="Search titles and captions" bind:value={queueSearch} />
+							<select bind:value={queuePlatform} aria-label="Filter by platform">
+								<option value="">All platforms</option>
+								{#each platforms as platform (platform.value)}
+									<option value={platform.value}>{platform.label}</option>
+								{/each}
+							</select>
+							<div role="group" aria-label="Filter by workflow stage">
+								<button type="button" aria-pressed={!queueFilter} onclick={() => (queueFilter = '')}>All {queue.length}</button>
+								{#each stageKeys as stage (stage)}
+									{@const count = queue.filter(item => item.stage === stage).length}
+									{#if count || queueFilter === stage}
+										<button type="button" aria-pressed={queueFilter === stage} class:urgent={stage === 'overdue'}
+											onclick={() => (queueFilter = queueFilter === stage ? '' : stage)}>{stages[stage]} {count}</button>
+									{/if}
+								{/each}
+							</div>
+							{#if queueSearch || queuePlatform || queueFilter}
+								<button class="reset" type="button" onclick={clearQueueFilters}>Clear filters</button>
+							{/if}
+							<small>Scheduled posts need manual publishing.</small>
+						</div>
 						<div class="social-post-list">
-							{#each posts as post (post.id)}
+							{#each visibleQueue as {post, stage, step} (post.id)}
 								{@const previewAsset = postPreviewAsset(post)}
 								<button
 									type="button"
 									class:selected={post.id === selectedId}
 									class="social-post-card"
-									onclick={() => openPost(post)}
+									disabled={saving || publishingFacebook || publishingInstagram || deleting || reviewSaving || !!managingAssetId || !!convertingAssetId}
+ onclick={() => selectPost(post)}
 								>
 									<div class="social-card-media">
 										{#if previewAsset}
@@ -1552,9 +1602,9 @@
 									</div>
 									<div class="social-card-content">
 										<div class="social-card-topline">
-											<span class={`social-status ${post.status}`}>{postStatusLabel(post)}</span>
+											<span class={`social-status ${stage}`}>{stages[stage]}</span>
 											<span class="social-card-channel-count"
-												>{post.channels.length} channel{post.channels.length === 1 ? '' : 's'}</span
+												>{post.channels.filter(channel => channel.status === 'published').length}/{post.channels.length} live</span
 											>
 										</div>
 										<strong class="social-card-title">{post.title}</strong>
@@ -1562,7 +1612,7 @@
 										<div class="social-card-platforms" aria-label="Post channels">
 											{#each post.channels as channel (channel.platform)}
 												<span class={`social-platform-chip ${channel.platform}`}
-													>{platformLabel(channel.platform)}</span
+													>{channel.status === 'published' ? '✓ ' : ''}{platformLabel(channel.platform)}</span
 												>
 											{/each}
 										</div>
@@ -1572,12 +1622,16 @@
 												<span class="social-card-project-context">Project-linked</span>
 											{/if}
 										</div>
+										<span class="queue-step">{step} →</span>
 									</div>
 								</button>
+							{:else}
+								<p class="social-empty">No posts match these filters.</p>
 							{/each}
 						</div>
 					{/if}
 				</section>
+				<InstagramConnection />
 			</aside>
 		</section>
 
@@ -1684,5 +1738,32 @@
 				</div>
 			</div>
 		</section>
+		</div>
 	</main>
 </div>
+
+<style>
+	.queue-tools {
+		display:grid;
+		gap:.55rem;
+		padding:.85rem;
+		border-bottom:1px solid #ded8cc;
+	}
+	.queue-tools input, .queue-tools select {
+		width:100%; min-width:0; padding:.65rem; border:1px solid #c6d1c6;
+		border-radius:.5rem; background:#fffefa; color:#194639; font:inherit; font-size:.85rem;
+	}
+	.queue-tools div { display:flex; flex-wrap:wrap; gap:.35rem; }
+	.queue-tools button {
+		background:#e4eee6;color:#194639;border:0;border-radius:2rem;
+		font:inherit;font-size:.75rem;font-weight:750;padding:.45rem .6rem;cursor:pointer;
+	}
+	.queue-tools button.urgent,.social-status.overdue {background:#fce0d3;color:#963c26}
+	.queue-tools button[aria-pressed=true] {background:#194639;color:white}
+	.queue-tools button.reset { justify-self:start;background:transparent;text-decoration:underline;padding:.2rem 0 }
+	.queue-tools small {color:#57655e;font-size:.76rem}
+	.social-status.approved {background:#dcebdc;color:#2d6b42}
+	.social-status.changes {background:#ffedce;color:#7b4518}
+	.social-card-topline {flex-wrap:wrap}
+	.queue-step {color:#194639;font-size:.8rem;font-weight:750}
+</style>
