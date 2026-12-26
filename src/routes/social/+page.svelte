@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instagramFormat, prepareJpeg } from '$lib/social/instagram-image';
 	import { resolve } from '$app/paths';
 	import InstagramConnection from '$lib/components/InstagramConnection.svelte';
 	import MemberPortalNavigation from '$lib/components/MemberPortalNavigation.svelte';
@@ -234,10 +235,7 @@
 	}
 
 	function hasInstagramPublishableImage(asset: SocialPostAsset): boolean {
-		return (
-			asset.storage === 'r2' &&
-			(asset.contentType.toLocaleLowerCase() === 'image/jpeg' || /\.jpe?g$/iu.test(asset.filename))
-		);
+		return instagramFormat(asset) !== null;
 	}
 
 	function canConvertAssetToJpeg(asset: SocialPostAsset): boolean {
@@ -755,44 +753,23 @@
 		failed = false;
 		message = '';
 		try {
-			const sourceResponse = await fetch(assetUrl(asset));
-			if (!sourceResponse.ok) throw new Error('Could not load this visual for conversion.');
-			const bitmap = await createImageBitmap(await sourceResponse.blob());
-			try {
-				const canvas = document.createElement('canvas');
-				canvas.width = bitmap.width;
-				canvas.height = bitmap.height;
-				const drawingContext = canvas.getContext('2d');
-				if (!drawingContext) throw new Error('Your browser could not prepare this visual.');
-				drawingContext.fillStyle = '#ffffff';
-				drawingContext.fillRect(0, 0, canvas.width, canvas.height);
-				drawingContext.drawImage(bitmap, 0, 0);
-				const jpeg = await new Promise<Blob>((resolve, reject) => {
-					canvas.toBlob(
-						(blob) => (blob ? resolve(blob) : reject(new Error('Could not create a JPG copy.'))),
-						'image/jpeg',
-						0.92
-					);
-				});
-				const form = new FormData();
-				form.append(
-					'asset',
-					new File([jpeg], jpegFilename(asset.filename), { type: 'image/jpeg' })
-				);
-				const response = await fetch(`/api/social/posts/${post.id}/assets`, {
-					method: 'POST',
-					body: form
-				});
-				const result = (await response.json()) as { post?: SocialPost; message?: string };
-				if (!response.ok || !result.post) {
-					throw new Error(result.message || 'Could not add the JPG copy to this post.');
-				}
-				posts = [result.post, ...posts.filter((candidate) => candidate.id !== result.post!.id)];
-				openPost(result.post);
-				message = 'JPG copy added and selected for Instagram. The original visual is still attached.';
-			} finally {
-				bitmap.close();
+			const jpeg = await prepareJpeg(assetUrl(asset));
+			const form = new FormData();
+			form.append(
+				'asset',
+				new File([jpeg], jpegFilename(asset.filename), { type: 'image/jpeg' })
+			);
+			const response = await fetch(`/api/social/posts/${post.id}/assets`, {
+				method: 'POST',
+				body: form
+			});
+			const result = (await response.json()) as { post?: SocialPost; message?: string };
+			if (!response.ok || !result.post) {
+				throw new Error(result.message || 'Could not add the JPG copy to this post.');
 			}
+			posts = [result.post, ...posts.filter((candidate) => candidate.id !== result.post!.id)];
+			openPost(result.post);
+			message = 'JPG copy added and selected for Instagram. The original visual is still attached.';
 		} catch (cause) {
 			failed = true;
 			message =
@@ -808,7 +785,7 @@
 		if (instagramChannel.status === 'published') return;
 		if (
 			!window.confirm(
-				`Publish “${post.title}” to Instagram now? The selected JPG and Instagram caption will be posted publicly right away.`
+				`Publish “${post.title}” to Instagram now? The selected image and Instagram caption will be posted publicly right away.`
 			)
 		) {
 			return;
@@ -817,10 +794,15 @@
 		failed = false;
 		message = '';
 		try {
+			const asset = instagramPublishableAsset;
+			const body = new FormData();
+			body.set('assetId', asset.id);
+			if (instagramFormat(asset) === 'png') {
+				body.set('jpeg', await prepareJpeg(assetUrl(asset)), 'instagram.jpg');
+			}
 			const response = await fetch(`/api/social/posts/${post.id}/publish/instagram`, {
 				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ assetId: instagramPublishableAsset.id })
+				body
 			});
 			const result = (await response.json()) as { post?: SocialPost; message?: string };
 			if (!response.ok || !result.post) {
@@ -1296,6 +1278,7 @@
 															<input
 																type="radio"
 																name="instagram-asset"
+																disabled={publishingInstagram}
 																checked={instagramPublishableAsset?.id === asset.id}
 																onchange={() => (instagramAssetId = asset.id)}
 															/>
@@ -1353,6 +1336,9 @@
 										<p>
 											Uses <strong>{instagramPublishableAsset.filename}</strong> and this channel’s caption.
 											Publishing is immediate.
+											{#if instagramFormat(instagramPublishableAsset) === 'png'}
+												Transparent areas will appear white on Instagram.
+											{/if}
 										</p>
 										<button
 											type="button"
@@ -1363,8 +1349,8 @@
 										>
 									{:else}
 										<p>
-											Choose a JPG from the attached visuals, or use “Make a JPG copy” on a PNG,
-											GIF, or WebP before publishing.
+											Choose an attached JPG or PNG, or use “Make a JPG copy” on a
+											GIF or WebP before publishing.
 										</p>
 									{/if}
 								</section>
@@ -1473,7 +1459,7 @@
 							</p>{/if}
 						<p class="social-integration-note">
 							Scheduled posts stay in this shared queue. Instagram publishing is available for a
-							saved post with Instagram selected and a JPG visual attached.
+							saved post with Instagram selected and a JPG or PNG attached.
 						</p>
 					</form>
 				</section>

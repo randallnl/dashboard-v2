@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SocialPostAsset } from '$lib/types/domain';
 import {
 	createInstagramMediaUrl,
+	temporaryImageKey,
+	withInstagramImage,
 	isInstagramPublishableImage,
 	verifyInstagramMediaUrl
 } from './instagram-publishing';
@@ -58,11 +60,55 @@ describe('Instagram publishing media access', () => {
 		).toBe(false);
 	});
 
-	it('limits the first publishing flow to a post-owned JPG image', () => {
+	const png = asset({ contentType: 'image/png', filename: 'art.png' });
+	const jpeg = new File([new Uint8Array([255, 216, 255, 217])], 'converted.jpg', {
+		type: 'image/jpeg'
+	});
+	function bucket() {
+		return { put: vi.fn().mockResolvedValue({}), delete: vi.fn().mockResolvedValue(undefined) };
+	}
+
+	it('allows attached JPGs and PNGs, including uppercase extensions without metadata', () => {
 		expect(isInstagramPublishableImage(asset())).toBe(true);
-		expect(isInstagramPublishableImage(asset({ contentType: 'image/png', filename: 'art.png' }))).toBe(
-			false
+		expect(isInstagramPublishableImage(png)).toBe(true);
+		expect(isInstagramPublishableImage(asset({ contentType: '', filename: 'POSTER.PNG' }))).toBe(
+			true
 		);
+		expect(
+			isInstagramPublishableImage(asset({ contentType: 'video/mp4', filename: 'art.png' }))
+		).toBe(false);
 		expect(isInstagramPublishableImage(asset({ storage: 'source' }))).toBe(false);
+	});
+
+	it('keeps JPGs on the original media path', async () => {
+		const storage = bucket();
+		expect(await withInstagramImage(storage, asset(), null, async (id) => id)).toBe('asset-1');
+		expect(storage.put).not.toHaveBeenCalled();
+		expect(storage.delete).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])(
+		'removes the temporary copy after publishing (success: %s)',
+		async (success) => {
+			const storage = bucket();
+			const result = withInstagramImage(storage, png, jpeg, async (id) => {
+				expect(temporaryImageKey(id)).toMatch(/^social\/instagram-temp\/converted-/);
+				expect(storage.put).toHaveBeenCalledWith(temporaryImageKey(id), expect.anything(), {
+					httpMetadata: { contentType: 'image/jpeg' }
+				});
+				expect(storage.delete).not.toHaveBeenCalled();
+				if (!success) throw new Error('Rejected');
+				return 'published';
+			});
+			if (success) await expect(result).resolves.toBe('published');
+			else await expect(result).rejects.toThrow('Rejected');
+			expect(storage.delete).toHaveBeenCalledWith(storage.put.mock.calls[0][0]);
+		}
+	);
+
+	it('does not send the original PNG if conversion fails', async () => {
+		const publish = vi.fn();
+		await expect(withInstagramImage(bucket(), png, null, publish)).rejects.toThrow('PNG');
+		expect(publish).not.toHaveBeenCalled();
 	});
 });

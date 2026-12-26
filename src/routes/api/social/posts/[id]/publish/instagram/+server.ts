@@ -19,14 +19,18 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 	const instagram = post.channels.find((channel) => channel.platform === 'instagram');
 	if (!instagram) error(400, 'Add Instagram as a channel before publishing this post.');
 	if (instagram.status === 'published') error(409, 'This post has already been published to Instagram.');
-	const body = (await request.json().catch(() => null)) as { assetId?: unknown } | null;
-	const requestedAssetId =
-		typeof body?.assetId === 'string' ? body.assetId.trim().slice(0, 100) : '';
+	const multipart = request.headers.get('content-type')?.startsWith('multipart/form-data');
+	const form = multipart ? await request.formData() : null;
+	const body = form ? null : (await request.json().catch(() => null)) as { assetId?: unknown } | null;
+	const id = form ? form.get('assetId') : body?.assetId;
+	const jpeg = form?.get('jpeg');
+	const requestedAssetId = typeof id === 'string' ? id.trim().slice(0, 100) : '';
+	if (multipart && !requestedAssetId) error(400, 'Select an image to publish.');
 	const asset = requestedAssetId
 		? post.assets.find((candidate) => candidate.id === requestedAssetId)
 		: post.assets.find(isInstagramPublishableImage);
 	if (!asset || !isInstagramPublishableImage(asset)) {
-		error(400, 'Choose a JPG visual before publishing to Instagram.');
+		error(400, 'Choose a JPG or PNG before publishing to Instagram.');
 	}
 	const connection = await new SocialPlatformConnectionRepository(env!.DB).connection();
 	if (!connection) error(409, 'Connect Instagram before publishing a post.');
@@ -36,6 +40,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 			env: env!,
 			connection,
 			asset,
+			jpeg: jpeg instanceof File ? jpeg : null,
 			caption: instagram.copy
 		});
 	} catch (cause) {

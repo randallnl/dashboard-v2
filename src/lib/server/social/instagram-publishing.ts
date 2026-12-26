@@ -1,3 +1,4 @@
+import { instagramFormat } from '$lib/social/instagram-image';
 import type { InstagramConnection } from '$lib/server/db';
 import type { SocialPostAsset } from '$lib/types/domain';
 import {
@@ -86,10 +87,38 @@ async function signMediaPayload(
 }
 
 export function isInstagramPublishableImage(asset: SocialPostAsset): boolean {
-	return (
-		asset.storage === 'r2' &&
-		(asset.contentType.toLocaleLowerCase() === 'image/jpeg' || /\.jpe?g$/iu.test(asset.filename))
-	);
+	return instagramFormat(asset) !== null;
+}
+
+export function temporaryImageKey(id: string) {
+	return /^converted-[0-9a-f-]{36}$/.test(id) ? 'social/instagram-temp/' + id + '.jpg' : null;
+}
+
+export async function withInstagramImage<T>(
+	bucket: Pick<R2Bucket, 'put' | 'delete'>,
+	asset: SocialPostAsset,
+	jpeg: File | null,
+	publish: (mediaId: string) => Promise<T>
+): Promise<T> {
+	const format = instagramFormat(asset);
+	if (!format) throw new InstagramPublishError('Attach a JPG or PNG before publishing to Instagram.');
+	if (format === 'jpeg') return publish(asset.id);
+	if (!jpeg || jpeg.type !== 'image/jpeg' || !jpeg.size || jpeg.size > 20 * 1024 * 1024) {
+		throw new InstagramPublishError('Could not prepare this PNG. Try a smaller image or reload the dashboard.');
+	}
+	const header = new Uint8Array(await jpeg.slice(0, 3).arrayBuffer());
+	if (header[0] !== 255 || header[1] !== 216 || header[2] !== 255) {
+		throw new InstagramPublishError('Could not prepare this PNG for Instagram.');
+	}
+	const id = 'converted-' + crypto.randomUUID();
+	const key = temporaryImageKey(id)!;
+	await bucket.put(key, jpeg.stream(), { httpMetadata: { contentType: 'image/jpeg' } });
+	try {
+		return await publish(id);
+	} finally {
+		// A cleanup error must never make a successful publish look like it needs a retry.
+		await bucket.delete(key).catch(() => console.warn('Temporary Instagram image cleanup failed.'));
+	}
 }
 
 export async function createInstagramMediaUrl(
@@ -203,26 +232,30 @@ async function publishedPermalink(input: {
 }
 
 export async function publishInstagramImage(input: {
-	env: InstagramConnectionEnv;
+	env: InstagramConnectionEnv & Pick<Env, 'SOCIAL_MEDIA_ASSETS'>;
+	jpeg: File | null;
 	connection: InstagramConnection;
 	asset: SocialPostAsset;
 	caption: string;
 }): Promise<{ mediaId: string; permalink: string }> {
 	if (!isInstagramPublishableImage(input.asset)) {
-		throw new InstagramPublishError('Attach a JPG visual before publishing to Instagram.');
+		throw new InstagramPublishError('Attach a JPG or PNG before publishing to Instagram.');
 	}
 	if (!input.caption.trim()) throw new InstagramPublishError('Add an Instagram caption before publishing.');
 	const accessToken = await decryptInstagramAccessToken(input.connection.encryptedAccessToken, input.env);
-	const containerId = await createMediaContainer({
-		connection: input.connection,
-		accessToken,
-		caption: input.caption,
-		imageUrl: await createInstagramMediaUrl(input.env, input.asset.id)
-	});
-	const mediaId = await publishMediaContainer({
-		connection: input.connection,
-		accessToken,
-		containerId
-	});
+	const mediaId = await withInstagramImage(
+		input.env.SOCIAL_MEDIA_ASSETS,
+		input.asset,
+		input.jpeg,
+		async (imageId) => {
+			const containerId = await createMediaContainer({
+				connection: input.connection,
+				accessToken,
+				caption: input.caption,
+				imageUrl: await createInstagramMediaUrl(input.env, imageId)
+			});
+			return publishMediaContainer({ connection: input.connection, accessToken, containerId });
+		}
+	);
 	return { mediaId, permalink: await publishedPermalink({ mediaId, accessToken }) };
 }
