@@ -1,3 +1,4 @@
+import { notifyCommunityMembers } from '$lib/server/votes/community-notices';
 import { syncEquipmentRequestsFromMonday } from '$lib/server/equipment/sync';
 import { notifyNewVotes } from '$lib/server/discord/vote-notifier';
 import { syncEventsFromMonday } from '$lib/server/events/sync';
@@ -84,7 +85,12 @@ export async function runScheduledShiftSync(
 
 		let consentResolutions = { reviewed: 0, approved: 0, objected: 0, failed: 0 };
 		try {
-			consentResolutions = await resolveExpiredCommunityConsentVotes(env, new Date(scheduledTime));
+			if (!syncResults[1].failed) {
+				consentResolutions = await resolveExpiredCommunityConsentVotes(
+					env,
+					new Date(scheduledTime)
+				);
+			}
 		} catch (cause) {
 			console.error(
 				JSON.stringify({
@@ -106,6 +112,13 @@ export async function runScheduledShiftSync(
 			);
 		}
 
+		if (!syncResults[1].failed && !syncResults[2].failed && syncResults[2].count > 0) {
+			try {
+				await notifyCommunityMembers(env);
+			} catch {
+				console.error(JSON.stringify({ event: 'community_consent_notifications_failed' }));
+			}
+		}
 		let quickBooksSnapshot = { skipped: true, reason: 'Not attempted.' };
 		try {
 			quickBooksSnapshot = await syncQuickBooksFinanceSnapshotIfDue(env);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { communityForm, votesPath } from '$lib/community-consent';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import InventoryPanel from './InventoryPanel.svelte';
@@ -63,7 +64,10 @@
 		</div>
 		<!-- eslint-disable svelte/no-navigation-without-resolve -->
 		<nav class="colab-subnav" aria-label="CoLab sections">
-			<a class:active={activeSubpage === 'inventory'} href={`${resolve('/')}?view=colab&tab=inventory`}>Inventory</a>
+			<a
+				class:active={activeSubpage === 'inventory'}
+				href={`${resolve('/')}?view=colab&tab=inventory`}>Inventory</a
+			>
 			<a class:active={activeSubpage === 'retail'} href={`${resolve('/')}?view=colab&tab=retail`}
 				>Retail</a
 			>
@@ -79,8 +83,13 @@
 				class:active={activeSubpage === 'documents'}
 				href={`${resolve('/')}?view=colab&tab=documents`}>Documents</a
 			>
-			<a class:active={activeSubpage === 'activity'} href={`${resolve('/')}?view=colab&tab=activity`}>Recent activity</a>
-			<a href={resolve('/kiosk')} target="_blank" rel="noopener" data-sveltekit-preload-data="off">Kiosk ↗</a>
+			<a
+				class:active={activeSubpage === 'activity'}
+				href={`${resolve('/')}?view=colab&tab=activity`}>Recent activity</a
+			>
+			<a href={resolve('/kiosk')} target="_blank" rel="noopener" data-sveltekit-preload-data="off"
+				>Kiosk ↗</a
+			>
 		</nav>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</header>
@@ -91,6 +100,23 @@
 				<CoLabUpcomingEventsRail events={upcomingCoLabEvents} />
 			{/if}
 			<div class="colab-hub-content colab-schedule-content">
+				{#if capabilities.canSubmitCommunityEvents}
+					<section class="event-proposal" aria-label="Community events">
+						<div>
+							<h2>Propose a community event</h2>
+							<p>
+								CoLab members have 48 hours to object after notification. If no one objects, the
+								event is approved automatically.
+							</p>
+							{#if capabilities.canVote}<a href={resolve(votesPath)}>Review open proposals →</a
+								>{/if}
+						</div>
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+						<a class="workspace-page-action" href={communityForm} target="_blank" rel="noreferrer"
+							>Submit an event ↗</a
+						>
+					</section>
+				{/if}
 				{#if capabilities.canViewShifts}
 					<ShiftPanel
 						bind:this={picker}
@@ -100,7 +126,8 @@
 					/>
 				{/if}
 				{#if capabilities.canViewCalendar}
-					<CalendarPanel bind:this={calendar}
+					<CalendarPanel
+						bind:this={calendar}
 						isAdmin={viewerCapabilities.isAdmin && !isViewingAs}
 						readOnly={isViewingAs}
 						onReassign={() => picker?.refresh()}
@@ -120,13 +147,23 @@
 		<section class="admin-activity-feed" aria-labelledby="colab-activity-title">
 			<h2 id="colab-activity-title">CoLab recent activity</h2>
 			{#if coLabActivity.length}<ol>
-				{#each coLabActivity as entry (entry.id)}
-					<li><span class="admin-activity-kind">{entry.kind}</span><div>
-						{#if entry.vendor}<strong>{entry.vendor}</strong>{/if}
-						<p>{entry.summary}</p><small>By {entry.actor} · </small><time datetime={entry.created_at}>{new Date(entry.created_at).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/New_York'})}</time>
-					</div></li>
-				{/each}
-			</ol>{:else}<p>No CoLab activity yet.</p>{/if}
+					{#each coLabActivity as entry (entry.id)}
+						<li>
+							<span class="admin-activity-kind">{entry.kind}</span>
+							<div>
+								{#if entry.vendor}<strong>{entry.vendor}</strong>{/if}
+								<p>{entry.summary}</p>
+								<small>By {entry.actor} · </small><time datetime={entry.created_at}
+									>{new Date(entry.created_at).toLocaleString('en-US', {
+										dateStyle: 'medium',
+										timeStyle: 'short',
+										timeZone: 'America/New_York'
+									})}</time
+								>
+							</div>
+						</li>
+					{/each}
+				</ol>{:else}<p>No CoLab activity yet.</p>{/if}
 		</section>
 	{:else if activeSubpage === 'inventory'}
 		{#key viewerCapabilities.isAdmin && !isViewingAs}
@@ -157,7 +194,8 @@
 						<span>Manage CoLab member retail</span><span aria-hidden="true">↗</span>
 					</a>
 					{#if capabilities.canSubmitCommunityEvents}
-						<a href="https://wkf.ms/4aSHDGu" target="_blank" rel="noreferrer">
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+						<a href={communityForm} target="_blank" rel="noreferrer">
 							<span>Submit a community-led event</span><span aria-hidden="true">↗</span>
 						</a>
 					{/if}
@@ -193,3 +231,35 @@
 		</div>
 	{/if}
 </section>
+
+<style>
+	.event-proposal {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		flex-wrap: wrap;
+		padding: 1.2rem;
+		background: #edf4ed;
+		color: #194639;
+		border: 1px solid #cadacc;
+		border-radius: 1rem;
+	}
+	.event-proposal div {
+		flex: 1 1 22rem;
+	}
+	.event-proposal h2 {
+		max-width: none;
+		font-size: 1.25rem;
+		line-height: 1.2;
+	}
+	.event-proposal p {
+		margin: 0.4rem 0;
+		max-width: 64ch;
+		line-height: 1.45;
+	}
+	.event-proposal div a {
+		color: inherit;
+		font-weight: 700;
+	}
+</style>

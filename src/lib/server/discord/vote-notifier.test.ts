@@ -22,7 +22,7 @@ describe('Discord vote notifications', () => {
 		expect(payload.allowed_mentions).toEqual({ parse: [] });
 		expect(payload.embeds[0]).toMatchObject({
 			title: vote.question,
-			url: 'https://dashboard.queerlective.com/#votes'
+			url: 'https://dashboard.queerlective.com/?view=colab&tab=resources&motion=equipment%3Arequest-1#votes'
 		});
 		expect(payload.embeds[0].description).toContain(
 			'[View requested item](https://example.com/button-maker)'

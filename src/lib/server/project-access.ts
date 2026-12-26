@@ -12,7 +12,7 @@ const assignments = `
 
 type AssignedProject = Pick<
 	ProjectEventRecord,
-	'id' | 'title' | 'status' | 'dateValue' | 'location'
+	'id' | 'source' | 'title' | 'status' | 'dateValue' | 'location'
 > & { hosting: number | null };
 
 export async function memberProjects(
@@ -23,10 +23,11 @@ export async function memberProjects(
 		.prepare(
 			`
  WITH assigned AS (${assignments})
- SELECT p.id,p.title,p.status,p.date_value AS dateValue,p.location,MAX(a.hosting) AS hosting
- FROM project_event_records p LEFT JOIN assigned a ON p.id=a.event_id
- WHERE p.source='project' AND (a.event_id IS NOT NULL OR (?2=1 AND lower(trim(p.location))='colab'))
- GROUP BY p.id
+ SELECT p.id,p.source,p.title,p.status,p.date_value AS dateValue,p.location,MAX(a.hosting) AS hosting
+ FROM project_event_records p LEFT JOIN assigned a ON p.source='project' AND p.id=a.event_id
+ WHERE (p.source='project' AND (a.event_id IS NOT NULL OR (?2=1 AND lower(trim(p.location))='colab')))
+    OR (p.source='community' AND ?2=1 AND p.admin_only=0)
+ GROUP BY p.source,p.id
  ORDER BY CASE WHEN p.date_value >= date('now') THEN 0 WHEN p.date_value='' THEN 1 ELSE 2 END,
  CASE WHEN p.date_value >= date('now') THEN p.date_value END,
  p.date_value DESC,p.title COLLATE NOCASE`

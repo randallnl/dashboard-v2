@@ -55,7 +55,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			? [body.key.trim()]
 			: [];
 	const validKey =
-		/^(?:vote|shift|project|community|opportunity|cleanup-links|cleanup-blog):[\w-]+$/u;
+		/^(?:vote(?::(?:community|equipment))?|shift|project|community|opportunity|cleanup-links|cleanup-blog):[\w-]+$/u;
 	if (keys.length === 0 || keys.length > 25 || keys.some((key) => !validKey.test(key))) {
 		error(400, 'A valid notification is required.');
 	}

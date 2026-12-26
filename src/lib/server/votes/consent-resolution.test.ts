@@ -54,3 +54,19 @@ describe('community consent resolution', () => {
 		);
 	});
 });
+
+it('waits for delivery and counts exactly 48 hours from notification across syncs', () => {
+	const waiting = { ...record, consentStartedAt: '' };
+	const deadline = new Date('2026-10-03T09:00:00Z');
+	expect(communityConsentResolution(waiting, [], deadline)).toBe('active');
+	const sent = {
+		...waiting,
+		consentStartedAt: '2026-10-01T09:00:00Z',
+		syncedAt: '2026-10-03T08:45:00Z'
+	};
+	expect(communityConsentResolution(sent, [], new Date(deadline.getTime() - 1))).toBe('active');
+	expect(communityConsentResolution(sent, [], deadline)).toBe('approve');
+	expect(communityConsentResolution(sent, [log("Don't Approve(With Comment)")], deadline)).toBe(
+		'objected'
+	);
+});

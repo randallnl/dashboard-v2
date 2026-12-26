@@ -20,6 +20,17 @@ function submission(overrides: Partial<ProjectEventRecord> = {}): ProjectEventRe
 }
 
 describe('communityConsentVotes', () => {
+	it('keeps delayed proposals visible until 48 hours after all notices go out', () => {
+		const proposal = submission({ consentStartedAt: '' });
+		const now = new Date('2027-01-01T12:00:00Z');
+		expect(communityConsentVotes([proposal], now)).toMatchObject([{ deadline: '' }]);
+		proposal.consentStartedAt = now.toISOString();
+		expect(communityConsentVotes([proposal], now)).toMatchObject([
+			{ deadline: '2027-01-03T12:00:00.000Z' }
+		]);
+		expect(communityConsentVotes([proposal], new Date('2027-01-03T12:00:00Z'))).toHaveLength(0);
+	});
+
 	it('includes new pending submissions for any requested space', () => {
 		expect(communityConsentVotes([submission()], new Date('2026-07-26T12:00:00Z'))).toHaveLength(1);
 		expect(

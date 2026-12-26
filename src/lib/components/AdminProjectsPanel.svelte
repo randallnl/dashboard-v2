@@ -24,7 +24,7 @@
 	let statuses = $state<string[]>([]);
 	let statusCounts = $state<{ status: string; total: number }[]>([]);
 	let search = $state('');
-	let source = $state(untrack(() => (isAdmin ? '' : 'project')));
+	let source = $state('');
 	let status = $state('');
 	let sort = $state('upcoming');
 	let from = $state(untrack(() => (isAdmin ? new Date().toISOString().slice(0, 10) : '')));
@@ -239,16 +239,14 @@
 				placeholder="Title, owner, location"
 			/></label
 		>
-		{#if isAdmin}
-			<label>
-				<span>Source</span>
-				<select bind:value={source}>
-					<option value="">All sources</option>
-					<option value="project">Project management</option>
-					<option value="community">Community submissions</option>
-				</select>
-			</label>
-		{/if}
+		<label>
+			<span>Source</span>
+			<select bind:value={source}>
+				<option value="">All sources</option>
+				<option value="project">Project management</option>
+				<option value="community">Community submissions</option>
+			</select>
+		</label>
 		<label>
 			<span>Status</span>
 			<select bind:value={status}>
@@ -307,7 +305,9 @@
 						<div class="project-tile-body">
 							<div class="project-row-heading">
 								<div>
-									<span class="source-pill">{record.source}</span>
+									<span class="source-pill"
+										>{record.source === 'community' ? 'Community event' : 'Project'}</span
+									>
 									<h3>{record.title}</h3>
 								</div>
 								<p>{dateLabel(record.dateValue)}</p>
@@ -340,7 +340,9 @@
 									record.syncedAt.slice(0, 10)
 								)}</small
 							>
-							<span class="card-primary-action">Manage →</span>
+							<span class="card-primary-action"
+								>{record.source === 'community' ? 'View event' : 'Manage'} →</span
+							>
 						</div>
 					</a>
 				</article>

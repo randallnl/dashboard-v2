@@ -12,8 +12,7 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 	const context = await loadMemberContext({ session: locals.session, env });
 	requireProjectManager(context);
 
-	const requestedSource = url.searchParams.get('source')?.trim() ?? '';
-	const sourceValue = context.viewerCapabilities.isAdmin ? requestedSource : 'project';
+	const sourceValue = url.searchParams.get('source')?.trim() ?? '';
 	if (sourceValue && sourceValue !== 'project' && sourceValue !== 'community') {
 		error(400, 'Source must be project or community.');
 	}
@@ -44,7 +43,8 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 			search: url.searchParams.get('search')?.trim() ?? '',
 			fromDate,
 			throughDate,
-			includeAdminOnly: true,
+			includeAdminOnly: context.viewerCapabilities.isAdmin,
+			includeManagedProjects: true,
 			hideCompleted: url.searchParams.get('hideCompleted') === '1',
 			sort: sortValue as ProjectEventSort
 		},

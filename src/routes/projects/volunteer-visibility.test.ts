@@ -151,3 +151,41 @@ it.each([
 			});
 	}
 );
+
+it.each(['Admin', 'Key Holder'])(
+	'loads community proposals alongside projects for %s',
+	async (membershipType) => {
+		const capabilities = memberCapabilities({ membershipType });
+		const records = ['project', 'community'].map((source) => ({
+			id: '1',
+			source,
+			title: source,
+			status: 'Pending',
+			record_json: '{}',
+			date_value: '',
+			location: ''
+		}));
+		const prepare = vi.fn((sql: string) => ({
+			bind: (source: string) => ({
+				all: async () => ({
+					results: sql.includes('SELECT * FROM project_event_records')
+						? records.filter((row) => !source || source === row.source)
+						: []
+				})
+			})
+		}));
+		const data = await load({
+			parent: async () => ({
+				session: {},
+				member: { id: 'member', membershipType },
+				viewerCapabilities: capabilities,
+				capabilities
+			}),
+			platform: { env: { DB: { prepare } } }
+		} as unknown as Parameters<typeof load>[0]);
+		expect(data).toMatchObject({
+			manager: true,
+			projects: [{ source: 'project' }, { source: 'community', status: 'Pending' }]
+		});
+	}
+);

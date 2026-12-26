@@ -19,7 +19,8 @@ export function communityConsentResolution(
 ): ConsentResolution {
 	const vote = communityConsentVote(record);
 	if (!vote) return 'ineligible';
-	if (new Date(vote.submittedAt) > now || new Date(vote.deadline) > now) return 'active';
+	if (!vote.deadline || new Date(vote.submittedAt) > now || new Date(vote.deadline) > now)
+		return 'active';
 	return voteLogsForMotion(logs, vote).some((entry) => entry.response === OBJECTION_RESPONSE)
 		? 'objected'
 		: 'approve';
@@ -32,7 +33,9 @@ export async function resolveExpiredCommunityConsentVotes(
 	const repository = new ProjectEventRepository(env.DB);
 	const records = await repository.list({ source: 'community' });
 	const pending = records.filter(
-		(record) => record.status.toLocaleLowerCase('en-US') === 'pending'
+		(record) =>
+			record.status.trim().toLocaleLowerCase('en-US') === 'pending' &&
+			record.consentStartedAt !== ''
 	);
 	if (!pending.length) return { reviewed: 0, approved: 0, objected: 0, failed: 0 };
 
@@ -53,15 +56,17 @@ export async function resolveExpiredCommunityConsentVotes(
 			continue;
 		}
 		try {
-			await events.update('community', record.id, {
-				title: record.title,
-				dateValue: record.dateValue,
-				endDateValue: record.endDateValue,
-				status: 'Approved',
-				location: record.location,
-				description: typeof record.record.description === 'string' ? record.record.description : '',
-				registrationUrl: ''
-			});
+			// An objection may have arrived while the Monday log was being read.
+			const blocked = await env.DB.prepare(
+				"SELECT 1 FROM vote_submissions WHERE vote_key=?1 AND (response=?2 OR response='') LIMIT 1"
+			)
+				.bind('community:' + record.id, OBJECTION_RESPONSE)
+				.first();
+			if (blocked) {
+				objected++;
+				continue;
+			}
+			await events.approveCommunityEvent(record.id);
 			await repository.upsert({ ...record, status: 'Approved', syncedAt: now.toISOString() });
 			approved += 1;
 		} catch (cause) {

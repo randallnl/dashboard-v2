@@ -1,3 +1,4 @@
+import { isCoLabMember } from '$lib/auth/capabilities';
 import {
 	loadMemberContext,
 	requireVoter,
@@ -36,7 +37,9 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	]);
 	const vote = [
 		...motions,
-		...communityConsentVotes(community),
+		...(context.capabilities.isAdmin || isCoLabMember(context.member)
+			? communityConsentVotes(community)
+			: []),
 		...equipmentConsentVotes(equipment)
 	].find((candidate) => candidate.id === voteId);
 	if (!vote) error(404, 'This motion is no longer eligible for voting.');

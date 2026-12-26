@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { votePath } from '$lib/community-consent';
 	import type { Shift, UpcomingProjectAssignment, Vote } from '$lib/types/domain';
 	import { onMount } from 'svelte';
 
@@ -37,16 +38,24 @@
 
 	const notices = $derived.by(() => {
 		const items: Notice[] = [...cleanup];
-		for (const vote of pendingVotes.slice(0, 3)) {
+		for (const vote of pendingVotes) {
 			items.push({
 				id: `vote:${vote.id}`,
 				kind: 'vote',
 				title: vote.question,
-				detail: vote.deadline
-					? `Respond by ${dateLabel(vote.deadline)}`
-					: 'Your response is needed',
-				href: '#votes',
-				action: 'Vote now'
+				detail: vote.id.startsWith('community:')
+					? vote.deadline
+						? 'Object by ' +
+							new Date(vote.deadline).toLocaleString('en-US', {
+								dateStyle: 'medium',
+								timeStyle: 'short'
+							})
+						: 'Community event · 48 hours to object after notification'
+					: vote.deadline
+						? `Respond by ${dateLabel(vote.deadline)}`
+						: 'Your response is needed',
+				href: votePath(vote.id),
+				action: vote.id.startsWith('community:') ? 'Review event' : 'Vote now'
 			});
 		}
 		for (const shift of shifts.slice(0, 3)) {
@@ -182,7 +191,7 @@
 		aria-controls="notification-panel"
 		onclick={() => {
 			open = !open;
-			if (open) void loadReadKeys();
+			if (open) void Promise.all([loadVotes(), loadReadKeys()]);
 		}}
 	>
 		<span aria-hidden="true">●</span>

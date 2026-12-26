@@ -107,6 +107,7 @@ export type ProjectEventRecord<T extends Record<string, unknown> = Record<string
 	owner: string;
 	adminOnly: boolean;
 	openToVolunteers?: boolean;
+	consentStartedAt?: string;
 	record: T;
 	syncedAt: string;
 };

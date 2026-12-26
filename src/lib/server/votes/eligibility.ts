@@ -6,11 +6,18 @@ function recordString(record: Record<string, unknown>, key: string): string {
 }
 
 export function communityConsentVote(record: ProjectEventRecord): Vote | null {
-	if (record.source !== 'community' || record.status.toLocaleLowerCase('en-US') !== 'pending') {
+	if (
+		record.source !== 'community' ||
+		record.status.trim().toLocaleLowerCase('en-US') !== 'pending'
+	) {
 		return null;
 	}
-	const createdText = recordString(record.record, 'creationLog') || record.syncedAt;
-	const created = new Date(createdText);
+	const createdText =
+		record.consentStartedAt || recordString(record.record, 'creationLog') || record.syncedAt;
+	let created = new Date(createdText);
+	if (record.consentStartedAt === '' && Number.isNaN(created.getTime())) {
+		created = new Date(record.syncedAt);
+	}
 	if (Number.isNaN(created.getTime())) return null;
 	const submittedAt = created.toISOString();
 	const itemId = recordString(record.record, 'itemId') || record.id;
@@ -20,7 +27,7 @@ export function communityConsentVote(record: ProjectEventRecord): Vote | null {
 		question: record.title,
 		details: recordString(record.record, 'description'),
 		submittedAt,
-		deadline: consentDeadline(submittedAt),
+		deadline: record.consentStartedAt === '' ? '' : consentDeadline(submittedAt),
 		submittedBy: record.owner.trim(),
 		titleUrl: `/items/community/${encodeURIComponent(itemId)}`
 	};
@@ -33,7 +40,10 @@ export function communityConsentVotes(
 	return records
 		.map(communityConsentVote)
 		.filter((vote): vote is Vote => vote !== null)
-		.filter((vote) => new Date(vote.submittedAt) <= now && new Date(vote.deadline) > now);
+		.filter(
+			(vote) =>
+				!vote.deadline || (new Date(vote.submittedAt) <= now && new Date(vote.deadline) > now)
+		);
 }
 
 function estimatedCostLabel(value: string): string {

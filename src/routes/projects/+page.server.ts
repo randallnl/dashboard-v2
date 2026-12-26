@@ -25,8 +25,8 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 	const records =
 		manager && platform?.env.DB
 			? await new ProjectEventRepository(platform.env.DB).list({
-					source: 'project',
-					includeAdminOnly: true
+					includeAdminOnly: layout.capabilities?.isAdmin,
+					includeManagedProjects: true
 				})
 			: [];
 	const ongoingProjects = records.filter(

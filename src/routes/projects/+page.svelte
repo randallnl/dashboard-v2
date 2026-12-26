@@ -68,7 +68,7 @@
 				{#key page.url.search}
 					<SubmissionReview
 						readOnly
-						projects={data.assignments}
+						projects={data.assignments.filter((item) => item.source === 'project')}
 						initialProject=""
 						initialGroup={page.url.searchParams.get('group') ?? ''}
 					/>
@@ -86,15 +86,17 @@
 						{/if}
 					</div>
 					<div class="assigned-list">
-						{#each assigned as project (project.id)}
-							<a href={resolve('/items/[source]/[id]', { source: 'project', id: project.id })}>
+						{#each assigned as project (project.source + project.id)}
+							<a href={resolve('/items/[source]/[id]', { source: project.source, id: project.id })}>
 								<span
 									><b
-										>{project.hosting === null
-											? 'At CoLab'
-											: project.hosting
-												? 'Host'
-												: 'Volunteer'}</b
+										>{project.source === 'community'
+											? 'Community event'
+											: project.hosting === null
+												? 'At CoLab'
+												: project.hosting
+													? 'Host'
+													: 'Volunteer'}</b
 									>{project.status}</span
 								>
 								<strong>{project.title} →</strong>
@@ -179,7 +181,7 @@
 					>
 						{#if submissionsOpened && data.canViewSubmissions}<SubmissionReview
 								readOnly={!data.canManageSubmissions}
-								projects={data.projects}
+								projects={data.projects.filter((item) => item.source === 'project')}
 								initialGroup={page.url.searchParams.get('group') ?? ''}
 								initialProject={data.canManageSubmissions
 									? (page.url.searchParams.get('project') ?? '')

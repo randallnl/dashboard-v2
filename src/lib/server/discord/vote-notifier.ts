@@ -6,6 +6,7 @@ import {
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { VoteDirectory } from '$lib/server/monday/votes';
 import { communityConsentVotes, equipmentConsentVotes } from '$lib/server/votes/eligibility';
+import { votePath } from '$lib/community-consent';
 import type { Vote } from '$lib/types/domain';
 
 type VoteNotifierEnv = Pick<CronEnv, 'DB' | 'MONDAY_API_TOKEN' | 'COLAB_WEBHOOK' | 'DASHBOARD_URL'>;
@@ -53,10 +54,10 @@ export function discordPayload(vote: Vote, dashboardUrl: string) {
 			{
 				title: truncate(vote.question, 256),
 				description: truncate(
-					`${vote.details || 'A new community motion is ready.'}${relatedLink}`,
+					`${(vote.id.startsWith('community:') ? 'CoLab members have 48 hours to object once notifications are sent. One objection pauses approval.\n\n' : '') + (vote.details || 'A new community motion is ready.')}${relatedLink}`,
 					4096
 				),
-				url: `${dashboardUrl.replace(/\/$/u, '')}/#votes`,
+				url: `${dashboardUrl.replace(/\/$/u, '')}${votePath(vote.id)}`,
 				color: 0x194639,
 				fields: [
 					{ name: 'Vote type', value: vote.type, inline: true },
@@ -134,7 +135,7 @@ export async function notifyNewVotes(env: VoteNotifierEnv, scheduledTime: number
 		...motions,
 		...communityConsentVotes(community, now),
 		...equipmentConsentVotes(equipment, now)
-	].filter((vote) => recentVote(vote, now));
+	].filter((vote) => vote.id.startsWith('community:') || recentVote(vote, now));
 	const repository = new DiscordVoteNotificationRepository(env.DB);
 	let posted = 0;
 	let failed = 0;

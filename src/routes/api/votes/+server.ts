@@ -1,3 +1,4 @@
+import { isCoLabMember } from '$lib/auth/capabilities';
 import { loadMemberContext, requireVoter } from '$lib/server/auth/member-context';
 import {
 	EquipmentRequestRepository,
@@ -26,7 +27,9 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 	const memberNames = new Map(members.map((member) => [member.id, member.preferredName]));
 	const votes = [
 		...motions,
-		...communityConsentVotes(community),
+		...(context.capabilities.isAdmin || isCoLabMember(context.member)
+			? communityConsentVotes(community)
+			: []),
 		...equipmentConsentVotes(equipment)
 	].map((vote) => {
 		const recorded = voteLogForMember(logs, context.member.id, vote);

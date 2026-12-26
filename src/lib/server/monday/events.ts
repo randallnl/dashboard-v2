@@ -535,6 +535,19 @@ export class EventDirectory {
 		});
 	}
 
+	async approveCommunityEvent(itemId: string): Promise<void> {
+		const result = await this.monday.request<{
+			change_multiple_column_values: { id: string } | null;
+		}>(UPDATE_ITEM, {
+			boardId: COMMUNITY_BOARD_ID,
+			itemId,
+			columnValues: JSON.stringify({ [COMMUNITY_COLUMNS.status]: { label: 'Approved' } })
+		});
+		if (result.change_multiple_column_values?.id !== itemId) {
+			throw new Error('Monday did not confirm event approval.');
+		}
+	}
+
 	async updateProjectAttendees(itemId: string, emails: string[]): Promise<void> {
 		const labels = [
 			...new Set(

@@ -45,6 +45,7 @@ export type ProjectEventRecordRow = {
 	owner: string;
 	admin_only: number;
 	open_to_volunteers?: number;
+	consent_started_at?: string | null;
 	record_json: string;
 	synced_at: string;
 };

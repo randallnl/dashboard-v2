@@ -145,6 +145,7 @@ export class VoteDirectory {
 			columnIds
 		});
 		const first = initial.boards[0]?.items_page;
+		if (!first && boardId === VOTE_LOG_BOARD_ID) throw new Error('Vote log unavailable.');
 		if (!first) return [];
 		const items = [...first.items];
 		let cursor = first.cursor;

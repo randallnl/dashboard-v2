@@ -11,12 +11,19 @@ export type ProjectEventFilters = {
 	throughDate?: string;
 	search?: string;
 	includeAdminOnly?: boolean;
+	includeManagedProjects?: boolean;
 	includeCoLabProjects?: boolean;
 	sort?: ProjectEventSort;
 };
 
 export type ProjectEventSort =
 	'upcoming' | 'date-desc' | 'date-asc' | 'title' | 'status' | 'priority';
+
+// Project managers can see private projects. Private community records still require admin access.
+function accessFilter(filters: ProjectEventFilters, parameter: number) {
+	const projects = filters.includeManagedProjects ? " OR source = 'project'" : '';
+	return `(?${parameter} = 1 OR admin_only = 0${projects})`;
+}
 
 export type ProjectEventPage = {
 	records: ProjectEventRecord[];
@@ -159,7 +166,7 @@ export class ProjectEventRepository {
 				 WHERE (?1 = '' OR source = ?1)
 				   AND (?2 = '' OR status = ?2)
 				   AND (?3 = '' OR date_value >= ?3)
-				   AND (?4 = 1 OR admin_only = 0 OR (?5=1 AND source='project' AND lower(trim(location))='colab'))
+				   AND (${accessFilter(filters, 4)} OR (?5=1 AND source='project' AND lower(trim(location))='colab'))
 				 ORDER BY date_value ASC, title ASC`
 			)
 			.bind(source, status, fromDate, includeAdminOnly, filters.includeCoLabProjects ? 1 : 0)
@@ -203,13 +210,13 @@ export class ProjectEventRepository {
 		const sort = filters.sort ?? 'upcoming';
 		const excluded = JSON.stringify(filters.hideCompleted ? completedProjectStatuses : []);
 		const visibility = (parameter: number) =>
-			`(source <> 'project' OR lower(trim(status)) NOT IN (SELECT value FROM json_each(?${parameter})))`;
+			`lower(trim(status)) NOT IN (SELECT value FROM json_each(?${parameter}))`;
 		const where = `WHERE (?1 = '' OR source = ?1)
 				   AND (?2 = '' OR trim(status) = ?2)
 				   AND (?3 = '' OR date_value >= ?3)
 				   AND (?4 = '' OR date_value <= ?4)
 				   AND (?5 = '' OR instr(lower(title || ' ' || owner || ' ' || location), ?5) > 0)
-				   AND (?6 = 1 OR admin_only = 0) AND ${visibility(7)}`;
+				   AND ${accessFilter(filters, 6)} AND ${visibility(7)}`;
 		const bindings = [
 			source,
 			status,
@@ -239,7 +246,7 @@ export class ProjectEventRepository {
 					`SELECT trim(status) AS status, COUNT(*) AS total
 					 FROM project_event_records
 					 WHERE (?1 = '' OR source = ?1)
-					   AND (?2 = 1 OR admin_only = 0)
+					   AND ${accessFilter(filters, 2)}
 					   AND ${visibility(3)}
 					 GROUP BY trim(status)
 					 ORDER BY total DESC, status COLLATE NOCASE ASC`

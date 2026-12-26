@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import ContentState from '$lib/components/ContentState.svelte';
 	import type { Vote } from '$lib/types/domain';
 	import { onMount } from 'svelte';
@@ -31,7 +32,15 @@
 	let notifyingDiscord = $state(false);
 	let notifyingMotion = $state('');
 	const expandedVotedVotes = new SvelteSet<string>();
-	const visibleVotes = $derived(showAllVotes ? votes : votes.slice(0, 4));
+	const selected = $derived(page.url.searchParams.get('motion'));
+	const ordered = $derived(
+		[...votes].sort(
+			(a, b) =>
+				Number(b.id === selected) - Number(a.id === selected) ||
+				Number(b.id.startsWith('community:')) - Number(a.id.startsWith('community:'))
+		)
+	);
+	const visibleVotes = $derived(showAllVotes ? ordered : ordered.slice(0, 4));
 
 	function toggleVotedDetails(voteId: string) {
 		if (expandedVotedVotes.has(voteId)) expandedVotedVotes.delete(voteId);
@@ -216,7 +225,10 @@
 					</div>
 					{#if vote.type === 'Consent Vote'}
 						<p class="consent-auto-approval">
-							Automatically approves after 48 hours unless a member selects “Don’t approve.”
+							{#if vote.id.startsWith('community:')}One objection pauses approval. If you have no
+								objection, no response is needed. {#if !vote.deadline}The 48-hour window begins once
+									notifications are sent.{/if}
+							{:else}Automatically approves after 48 hours unless a member selects “Don’t approve.”{/if}
 						</p>
 					{/if}
 					{#if vote.submittedBy}
