@@ -61,7 +61,7 @@ export function readiness(
 		: '/social?source=' + p.source + '&id=' + encodeURIComponent(p.id);
 	const done = {
 		when: !!(p.dateValue && p.location.trim()),
-		description: !!text('description'),
+		description: p.record.hasDescription === true || !!text('description'),
 		poster: !!(text('posterUrl') || text('selectedPosterFileId')),
 		registration: !!text('registrationUrl'),
 		host: !!f.hosted,

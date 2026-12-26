@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import type { Readiness, Requirement } from '$lib/project-readiness';
 	let { row }: { row: Readiness } = $props();
+	let expanded = $state(false);
 	let saving = $state(''),
 		error = $state('');
 	async function toggle(key: Requirement, skip: boolean) {
@@ -23,7 +24,7 @@
 	}
 </script>
 
-<details class="readiness">
+<details class="readiness" bind:open={expanded}>
 	<summary
 		><span>Event readiness</span><progress
 			max="100"
@@ -35,26 +36,28 @@
 				: row.percent + '% · ' + row.complete + '/' + row.total}</b
 		></summary
 	>
-	<p>Open an item to update it. Skip anything this event doesn’t need.</p>
-	{#each row.checks as check (check.key)}
-		<div class:skipped={check.skip}>
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-			<a href={check.href}
-				><span class:done={check.done && !check.skip}
-					>{check.skip ? '—' : check.done ? '✓' : '○'}</span
+	{#if expanded}
+		<p>Open an item to update it. Skip anything this event doesn’t need.</p>
+		{#each row.checks as check (check.key)}
+			<div class:skipped={check.skip}>
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+				<a href={check.href}
+					><span class:done={check.done && !check.skip}
+						>{check.skip ? '—' : check.done ? '✓' : '○'}</span
+					>
+					{check.label}</a
 				>
-				{check.label}</a
-			>
-			<button
-				type="button"
-				disabled={!!saving}
-				onclick={() => toggle(check.key, !check.skip)}
-				aria-label={(check.skip ? 'Require ' : 'Skip ') + check.label}
-				>{saving === check.key ? 'Saving…' : check.skip ? 'Require' : 'Skip'}</button
-			>
-		</div>
-	{/each}
-	{#if error}<p role="alert">{error}</p>{/if}
+				<button
+					type="button"
+					disabled={!!saving}
+					onclick={() => toggle(check.key, !check.skip)}
+					aria-label={(check.skip ? 'Require ' : 'Skip ') + check.label}
+					>{saving === check.key ? 'Saving…' : check.skip ? 'Require' : 'Skip'}</button
+				>
+			</div>
+		{/each}
+		{#if error}<p role="alert">{error}</p>{/if}
+	{/if}
 </details>
 
 <style>

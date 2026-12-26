@@ -2,6 +2,7 @@
 	import { readiness, projectKey } from '$lib/project-readiness';
 	import ProjectAttention from '$lib/components/ProjectAttention.svelte';
 	import PublishingDashboard from '$lib/components/PublishingDashboard.svelte';
+	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { isCompletedProject } from '$lib/project-status';
@@ -19,7 +20,7 @@
 		'https://forms.monday.com/forms/149614b6ad962b636bea5cb12b764e54?r=use1';
 	const rows = $derived(
 		data.projects.flatMap((p) => {
-			const info = data.facts[projectKey(p)];
+			const info = data.facts?.[projectKey(p)];
 			return info ? [readiness(p, info, data.today, data.store, data.now)] : [];
 		})
 	);
@@ -51,10 +52,12 @@
 		restore: (state: { activeTab: typeof activeTab; showCompleted: boolean }) => {
 			if (state.activeTab === 'submissions' && !data.canViewSubmissions) return;
 			activeTab = state.activeTab;
+			calendarOpened = activeTab === 'calendar';
 			submissionsOpened = activeTab === 'submissions';
 			showCompleted = state.showCompleted;
 		}
 	};
+	let calendarOpened = $state(false);
 	let submissionsOpened = $state(untrack(() => openReviews));
 </script>
 
@@ -181,7 +184,10 @@
 								aria-controls="project-calendar-panel"
 								aria-selected={activeTab === 'calendar'}
 								class:active={activeTab === 'calendar'}
-								onclick={() => (activeTab = 'calendar')}>Calendar</button
+								onclick={() => {
+									calendarOpened = true;
+									activeTab = 'calendar';
+								}}>Calendar</button
 							>
 							<button
 								type="button"
@@ -210,6 +216,12 @@
 								><input type="checkbox" bind:checked={showCompleted} /> Show completed projects</label
 							>{/if}
 					</div>
+					{#if !data.facts}<p role="alert">
+							Readiness, attention and publishing details are unavailable. <button
+								type="button"
+								onclick={() => invalidateAll()}>Retry</button
+							>
+						</p>{/if}
 					<div
 						role="tabpanel"
 						id="submissions-panel"
@@ -233,6 +245,8 @@
 						hidden={activeTab !== 'projects'}
 					>
 						<AdminProjectsPanel
+							projects={data.projects}
+							today={data.today}
 							readiness={byKey}
 							showStatusSummary
 							hideCompleted={!showCompleted}
@@ -244,7 +258,7 @@
 						aria-labelledby="project-calendar-tab"
 						hidden={activeTab !== 'calendar'}
 					>
-						<ProjectGantt projects={calendarProjects} />
+						{#if calendarOpened}<ProjectGantt projects={calendarProjects} />{/if}
 					</div>
 					<div
 						id="publishing-panel"
@@ -252,16 +266,19 @@
 						aria-labelledby="publishing-tab"
 						hidden={activeTab !== 'publishing'}
 					>
-						{#if activeTab === 'publishing'}<PublishingDashboard {rows} {showCompleted} />{/if}
+						{#if activeTab === 'publishing' && data.facts}<PublishingDashboard
+								{rows}
+								{showCompleted}
+							/>{/if}
 					</div>
 				</div>
 
 				<div class="right-rail">
-					<ProjectAttention
-						bind:this={attention}
-						{rows}
-						admin={data.canManageSubmissions}
-					/><ProjectRail kind="priority" projects={data.highPriorityProjects} />
+					{#if data.facts}<ProjectAttention
+							bind:this={attention}
+							{rows}
+							admin={data.canManageSubmissions}
+						/>{/if}<ProjectRail kind="priority" projects={data.highPriorityProjects} />
 				</div>
 			</div>
 		{/if}

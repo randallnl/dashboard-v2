@@ -6,49 +6,48 @@
 	import type { ProjectEventRecord } from '$lib/types/domain';
 	import { isCompletedProject } from '$lib/project-status';
 	import { untrack } from 'svelte';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
-
-	type Page = {
-		records: ProjectEventRecord[];
-		total: number;
-		page: number;
-		pageSize: number;
-		statuses: string[];
-		statusCounts: { status: string; total: number }[];
-	};
+	import { invalidateAll } from '$app/navigation';
+	import { projectList } from '$lib/project-list';
 
 	let {
+		projects,
+		today,
 		readiness,
 		isAdmin = false,
 		showStatusSummary = false,
 		hideCompleted = false
 	}: {
+		projects: ProjectEventRecord[];
+		today: string;
 		readiness: Map<string, Readiness>;
 		isAdmin?: boolean;
 		showStatusSummary?: boolean;
 		hideCompleted?: boolean;
 	} = $props();
-	let records = $state<ProjectEventRecord[]>([]);
-	let statuses = $state<string[]>([]);
-	let statusCounts = $state<{ status: string; total: number }[]>([]);
 	let search = $state('');
 	let source = $state('');
 	let status = $state('');
 	let sort = $state('upcoming');
 	let from = $state(untrack(() => (isAdmin ? new Date().toISOString().slice(0, 10) : '')));
 	let through = $state('');
-	let page = $state(1);
-	let pageSize = $state(24);
-	let total = $state(0);
-	let loading = $state(false);
-	let message = $state('');
-	let failed = $state(false);
+	let requestedPage = $state(1);
+	const pageSize = 24;
+	function filters() {
+		return { search, source, status, sort, from, through };
+	}
+	let applied = $state(untrack(filters));
+	const result = $derived(projectList(projects, applied, hideCompleted, today));
+	const statuses = $derived(result.statuses);
+	const statusCounts = $derived(result.statusCounts);
+	const total = $derived(result.matches.length);
+	const totalPages = $derived(Math.max(1, Math.ceil(total / pageSize)));
+	const page = $derived(Math.min(requestedPage, totalPages));
+	const records = $derived(result.matches.slice((page - 1) * pageSize, page * pageSize));
 	let brokenPosters = $state<Record<string, boolean>>({});
 	let syncing = $state(false);
 	let syncMessage = $state('');
 	let syncFailed = $state(false);
 
-	const totalPages = $derived(Math.max(1, Math.ceil(total / pageSize)));
 	const syncedAt = $derived(
 		records.reduce((latest, record) => (record.syncedAt > latest ? record.syncedAt : latest), '')
 	);
@@ -59,10 +58,6 @@
 		);
 		return includesOngoing ? named : [{ status: 'Ongoing', total: 0 }, ...named];
 	});
-	const projectStatusTotal = $derived(
-		projectStatusCounts.reduce((total, entry) => total + entry.total, 0)
-	);
-
 	function field(record: ProjectEventRecord, key: string): string {
 		const value = record.record[key];
 		return typeof value === 'string' ? value : '';
@@ -94,49 +89,15 @@
 				}).format(parsed);
 	}
 
-	let sequence = 0;
-	async function load(nextPage = page) {
-		const request = ++sequence;
-		loading = true;
-		message = '';
-		const params = new SvelteURLSearchParams({ page: String(nextPage) });
-		if (hideCompleted) params.set('hideCompleted', '1');
-		if (search.trim()) params.set('search', search.trim());
-		if (source) params.set('source', source);
-		if (status) params.set('status', status);
-		if (from) params.set('from', from);
-		if (through) params.set('through', through);
-		params.set('sort', sort);
-		try {
-			const response = await fetch(`/api/admin/projects?${params}`);
-			const result = (await response.json()) as Page & { message?: string };
-			if (request !== sequence) return;
-			if (!response.ok) throw new Error(result.message || 'Could not load projects.');
-			records = result.records;
-			statuses = result.statuses;
-			statusCounts = result.statusCounts;
-			total = result.total;
-			page = result.page;
-			pageSize = result.pageSize;
-			failed = false;
-		} catch (cause) {
-			if (request !== sequence) return;
-			failed = true;
-			message = cause instanceof Error ? cause.message : 'Could not load projects.';
-		} finally {
-			if (request === sequence) loading = false;
-		}
-	}
-
-	function applyFilters(event: SubmitEvent) {
-		event.preventDefault();
-		void load(1);
+	function applyFilters(event?: SubmitEvent) {
+		event?.preventDefault();
+		applied = filters();
+		requestedPage = 1;
 	}
 
 	function filterByStatus(nextStatus: string) {
-		if (loading && nextStatus === status) return;
 		status = nextStatus;
-		void load(1);
+		applyFilters();
 	}
 
 	async function syncNow() {
@@ -164,7 +125,8 @@
 				)
 				.join(' · ');
 			syncMessage = `${result.message || 'D1 sync completed.'}${counts ? ` ${counts}.` : ''}`;
-			await load(1);
+			await invalidateAll();
+			applyFilters();
 		} catch (cause) {
 			syncFailed = true;
 			syncMessage = cause instanceof Error ? cause.message : 'Could not synchronize D1.';
@@ -177,7 +139,7 @@
 		const hide = hideCompleted;
 		untrack(() => {
 			if (hide && isCompletedProject(status)) status = '';
-			void load(1);
+			applyFilters();
 		});
 	});
 </script>
@@ -218,10 +180,9 @@
 					class:active={!status}
 					aria-pressed={!status}
 					onclick={() => filterByStatus('')}
-					disabled={loading}
 				>
 					<span>{hideCompleted ? 'Open projects' : 'All projects'}</span><strong
-						>{projectStatusTotal}</strong
+						>{result.total}</strong
 					>
 				</button>
 				{#each projectStatusCounts as entry (entry.status)}
@@ -230,7 +191,6 @@
 						class:active={status === entry.status}
 						aria-pressed={status === entry.status}
 						onclick={() => filterByStatus(entry.status)}
-						disabled={loading}
 					>
 						<span>{entry.status}</span><strong>{entry.total}</strong>
 					</button>
@@ -275,18 +235,10 @@
 		</label>
 		<label><span>From</span><input bind:value={from} type="date" /></label>
 		<label><span>Through</span><input bind:value={through} type="date" /></label>
-		<button type="submit" disabled={loading}>Apply filters</button>
+		<button type="submit">Apply filters</button>
 	</form>
 
-	{#if message}
-		<p class="admin-message" class:error={failed} role={failed ? 'alert' : 'status'}>{message}</p>
-	{/if}
-
-	{#if loading && !records.length}
-		<ContentState kind="loading" title="Loading projects" message="Reading filtered D1 records." />
-	{:else if failed && !records.length}
-		<ContentState kind="error" title="Projects unavailable" {message} onretry={() => load(1)} />
-	{:else if !records.length}
+	{#if !records.length}
 		<ContentState
 			kind="empty"
 			title="No matching projects"
@@ -303,6 +255,8 @@
 						<div class="poster-frame">
 							{#if validUrl(field(record, 'posterUrl')) && !brokenPosters[posterKey(record)]}
 								<img
+									loading="lazy"
+									decoding="async"
 									src={validUrl(field(record, 'posterUrl'))}
 									alt=""
 									onerror={() => (brokenPosters[posterKey(record)] = true)}
@@ -360,11 +314,11 @@
 			{/each}
 		</div>
 		<div class="pagination" aria-label="Project pages">
-			<button type="button" onclick={() => load(page - 1)} disabled={loading || page <= 1}
+			<button type="button" onclick={() => (requestedPage = page - 1)} disabled={page <= 1}
 				>Previous</button
 			>
 			<span>Page {page} of {totalPages}</span>
-			<button type="button" onclick={() => load(page + 1)} disabled={loading || page >= totalPages}
+			<button type="button" onclick={() => (requestedPage = page + 1)} disabled={page >= totalPages}
 				>Next</button
 			>
 		</div>

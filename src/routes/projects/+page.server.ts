@@ -7,6 +7,42 @@ import { error } from '@sveltejs/kit';
 import { ProjectEventRepository } from '$lib/server/db';
 import type { PageServerLoad } from './$types';
 
+import type { ProjectEventRecord } from '$lib/types/domain';
+
+function dashboardRecord(project: ProjectEventRecord): ProjectEventRecord {
+	const {
+		priority,
+		goal,
+		strategicGoal,
+		category,
+		posterUrl,
+		selectedPosterFileId,
+		registrationUrl,
+		creationLog,
+		description,
+		tasks
+	} = project.record;
+	return {
+		...project,
+		record: {
+			priority,
+			goal,
+			strategicGoal,
+			category,
+			posterUrl,
+			selectedPosterFileId,
+			registrationUrl,
+			creationLog,
+			hasDescription: typeof description === 'string' && !!description.trim(),
+			tasks: Array.isArray(tasks)
+				? tasks
+						.filter((t) => t?.dueDate && !t.completed)
+						.map(({ title, dueDate }) => ({ title, dueDate }))
+				: []
+		}
+	};
+}
+
 export const load: PageServerLoad = async ({ parent, platform }) => {
 	const layout = await parent();
 	if (!layout.session || !layout.member || !layout.viewerCapabilities) {
@@ -24,13 +60,25 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 	const canViewSubmissions =
 		!!layout.capabilities?.isAdmin ||
 		!!(platform?.env.DB && (await assignedSubmissionGroups(platform.env.DB, layout.member)).length);
-	const records =
-		manager && platform?.env.DB
-			? await new ProjectEventRepository(platform.env.DB).list({
-					includeAdminOnly: layout.capabilities?.isAdmin,
-					includeManagedProjects: true
-				})
-			: [];
+	const env = platform?.env;
+	const [projects, facts] =
+		manager && env?.DB
+			? await Promise.all([
+					new ProjectEventRepository(env.DB).list({
+						includeAdminOnly: layout.capabilities?.isAdmin,
+						includeManagedProjects: true
+					}),
+					projectFacts(
+						env.DB,
+						canManageSubmissions,
+						env.SHOPIFY_EVENTS_BLOG_HANDLE || 'upcoming-events'
+					).catch((cause) => {
+						console.error('Could not load project readiness', cause);
+						return null;
+					})
+				])
+			: ([[], null] as const);
+	const records = projects.map(dashboardRecord);
 	const ongoingProjects = records.filter(
 		(record) => record.status.trim().toLocaleLowerCase('en-US') === 'ongoing'
 	);
@@ -44,14 +92,7 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 	});
 
 	return {
-		facts:
-			manager && platform?.env.DB
-				? await projectFacts(
-						platform.env.DB,
-						canManageSubmissions,
-						platform.env.SHOPIFY_EVENTS_BLOG_HANDLE || 'upcoming-events'
-					)
-				: {},
+		facts,
 		today: newYorkDate(),
 		now: Date.now(),
 		store: manager
