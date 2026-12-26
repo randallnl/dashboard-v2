@@ -174,6 +174,8 @@
 
 	onMount(() => {
 		void Promise.all([loadVotes(), loadReadKeys()]);
+		window.addEventListener('motion-archived', loadVotes);
+		return () => window.removeEventListener('motion-archived', loadVotes);
 	});
 </script>
 

@@ -8,7 +8,7 @@ export class DiscordVoteNotificationRepository {
 			.prepare(
 				`INSERT OR IGNORE INTO discord_vote_notifications (
 					vote_key, status, reserved_at, attempts
-				) VALUES (?1, 'pending', ?2, 1)`
+				) SELECT ?1, 'pending', ?2, 1 WHERE NOT EXISTS (SELECT 1 FROM vote_motion_archive WHERE vote_key=?1)`
 			)
 			.bind(voteKey, now)
 			.run();
@@ -19,7 +19,7 @@ export class DiscordVoteNotificationRepository {
 				`UPDATE discord_vote_notifications
 				 SET reserved_at = ?2, attempts = attempts + 1, last_error = ''
 				 WHERE vote_key = ?1
-				   AND status = 'pending'
+				   AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM vote_motion_archive WHERE vote_key=?1)
 				   AND (reserved_at = '' OR reserved_at <= ?3)`
 			)
 			.bind(voteKey, now, staleBefore)
@@ -60,7 +60,7 @@ export class DiscordVoteNotificationRepository {
 			.prepare(
 				`UPDATE discord_vote_notifications
 				 SET reserved_at = '', last_error = ?2
-				 WHERE vote_key = ?1 AND status = 'pending'`
+				 WHERE vote_key = ?1 AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM vote_motion_archive WHERE vote_key=?1)`
 			)
 			.bind(voteKey, message.slice(0, 500))
 			.run();

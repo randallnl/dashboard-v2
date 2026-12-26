@@ -6,6 +6,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 
 	type EligibleVote = Vote & {
+		archivedAt?: string;
 		hasVoted: boolean;
 		recordedResponse: string;
 		recordedComment: string;
@@ -29,16 +30,23 @@
 	let message = $state('');
 	let failed = $state(false);
 	let showAllVotes = $state(false);
+	let archived = $state(false);
+	let archiving = $state('');
 	let notifyingDiscord = $state(false);
 	let notifyingMotion = $state('');
+	const busy = $derived(
+		Boolean(archiving || notifyingDiscord || notifyingMotion || submitting || loading)
+	);
 	const expandedVotedVotes = new SvelteSet<string>();
 	const selected = $derived(page.url.searchParams.get('motion'));
 	const ordered = $derived(
-		[...votes].sort(
-			(a, b) =>
-				Number(b.id === selected) - Number(a.id === selected) ||
-				Number(b.id.startsWith('community:')) - Number(a.id.startsWith('community:'))
-		)
+		archived
+			? votes
+			: [...votes].sort(
+					(a, b) =>
+						Number(b.id === selected) - Number(a.id === selected) ||
+						Number(b.id.startsWith('community:')) - Number(a.id.startsWith('community:'))
+				)
 	);
 	const visibleVotes = $derived(showAllVotes ? ordered : ordered.slice(0, 4));
 
@@ -107,10 +115,45 @@
 		}
 	}
 
+	async function archive(vote: EligibleVote) {
+		if (
+			!window.confirm(
+				`Archive “${vote.question}”? This closes voting and stops future notifications and automatic approval. The original item and recorded votes will be kept.`
+			)
+		)
+			return;
+		archiving = vote.id;
+		message = '';
+		try {
+			const response = await fetch('/api/admin/votes/archive', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ voteId: vote.id })
+			});
+			if (!response.ok)
+				throw new Error(
+					((await response.json()) as { message?: string }).message ||
+						'Could not archive this motion.'
+				);
+			votes = votes.filter((item) => item.id !== vote.id);
+			window.dispatchEvent(new Event('motion-archived'));
+			failed = false;
+			message = 'Motion archived.';
+		} catch (cause) {
+			failed = true;
+			message = cause instanceof Error ? cause.message : 'Could not archive this motion.';
+		} finally {
+			archiving = '';
+		}
+	}
+
 	async function load() {
+		message = '';
+		votes = [];
+		showAllVotes = false;
 		loading = true;
 		try {
-			const response = await fetch('/api/votes');
+			const response = await fetch(archived ? '/api/votes?archived=1' : '/api/votes');
 			const result = (await response.json()) as { votes?: EligibleVote[]; message?: string };
 			if (!response.ok) throw new Error(result.message || 'Could not load votes.');
 			votes = result.votes ?? [];
@@ -178,16 +221,29 @@
 	<div class="section-heading">
 		<div>
 			<p class="eyebrow">Community decisions</p>
-			<h2 id="votes-title">Open motions</h2>
+			<h2 id="votes-title">{archived ? 'Archived motions' : 'Open motions'}</h2>
 		</div>
-		<p>Each member may respond once. Objections require a comment.</p>
+		<p>
+			{archived
+				? 'Voting is closed. Recorded responses are available below.'
+				: 'Each member may respond once. Objections require a comment.'}
+		</p>
 	</div>
-	{#if isAdmin}
+	{#if isAdmin && !readOnly}
 		<div class="vote-admin-actions">
-			<button type="button" onclick={notifyDiscord} disabled={notifyingDiscord}>
-				{notifyingDiscord ? 'Sending…' : 'Send new motions to Discord'}
-			</button>
-			<small>Previously announced motions will not be posted again.</small>
+			<button
+				type="button"
+				onclick={() => {
+					archived = !archived;
+					void load();
+				}}
+				disabled={busy}>{archived ? 'Back to open motions' : 'View archive'}</button
+			>
+			{#if !archived}
+				<button type="button" onclick={notifyDiscord} disabled={busy}>
+					{notifyingDiscord ? 'Sending…' : 'Send new motions to Discord'}
+				</button>
+				<small>Previously announced motions will not be posted again.</small>{/if}
 		</div>
 	{/if}
 
@@ -209,8 +265,10 @@
 	{:else if votes.length === 0}
 		<ContentState
 			kind="empty"
-			title="No open motions"
-			message="There is nothing to vote on right now."
+			title={archived ? 'No archived motions' : 'No open motions'}
+			message={archived
+				? 'Archived motions will appear here.'
+				: 'There is nothing to vote on right now.'}
 		/>
 	{:else}
 		<div class="vote-list">
@@ -219,11 +277,13 @@
 				<article class:voted={vote.hasVoted} class:vote-collapsed={!detailsExpanded}>
 					<div class="vote-meta">
 						<span>{vote.type}</span>
-						{#if vote.deadline}<time datetime={vote.deadline}
+						{#if vote.archivedAt}<time datetime={vote.archivedAt}
+								>Archived {deadlineLabel(vote.archivedAt)}</time
+							>{:else if vote.deadline}<time datetime={vote.deadline}
 								>Consent deadline {deadlineLabel(vote.deadline)}</time
 							>{/if}
 					</div>
-					{#if vote.type === 'Consent Vote'}
+					{#if !archived && vote.type === 'Consent Vote'}
 						<p class="consent-auto-approval">
 							{#if vote.id.startsWith('community:')}One objection pauses approval. If you have no
 								objection, no response is needed. {#if !vote.deadline}The 48-hour window begins once
@@ -245,12 +305,19 @@
 							{vote.question}
 						{/if}
 					</h3>
-					{#if isAdmin}
+					{#if isAdmin && !readOnly && !archived}
+						<button
+							type="button"
+							class="vote-discord-button archive-button"
+							disabled={busy}
+							onclick={() => archive(vote)}
+							>{archiving === vote.id ? 'Archiving…' : 'Archive motion'}</button
+						>
 						<button
 							type="button"
 							class="vote-discord-button"
 							onclick={() => notifySpecificMotion(vote)}
-							disabled={Boolean(notifyingMotion)}
+							disabled={busy}
 						>
 							{notifyingMotion === vote.id ? 'Sending…' : 'Send this motion to Discord'}
 						</button>
@@ -280,7 +347,7 @@
 							<p class="recorded-comment">Your comment: {vote.recordedComment}</p>
 						{/if}
 					{/if}
-					{#if !vote.hasVoted}
+					{#if !archived && !vote.hasVoted}
 						<div class="vote-form">
 							<label>
 								<span>Your response</span>
@@ -297,11 +364,7 @@
 									<textarea bind:value={comments[vote.id]} rows="3" required></textarea>
 								</label>
 							{/if}
-							<button
-								type="button"
-								onclick={() => submit(vote)}
-								disabled={Boolean(submitting) || readOnly}
-							>
+							<button type="button" onclick={() => submit(vote)} disabled={busy || readOnly}>
 								{submitting === vote.id ? 'Recording…' : readOnly ? 'View only' : 'Vote now'}
 							</button>
 						</div>
@@ -336,3 +399,15 @@
 		{/if}
 	{/if}
 </section>
+
+<style>
+	.vote-discord-button.archive-button {
+		background: white;
+		color: #60411f;
+		border-color: #ae895f;
+		margin-right: 0.5rem;
+	}
+	.vote-discord-button.archive-button:hover {
+		background: #fff2da;
+	}
+</style>

@@ -46,7 +46,8 @@ export async function notifyCommunityMembers(env: NoticeEnv) {
  SELECT p.id,p.title,p.date_value,p.location,
  EXISTS(SELECT 1 FROM discord_vote_notifications d WHERE d.vote_key='community:'||p.id AND d.status='sent') AS announced
  FROM project_event_records p WHERE p.source='community' AND lower(trim(p.status))='pending'
- AND p.consent_started_at='' AND p.admin_only=0`
+ AND p.consent_started_at='' AND p.admin_only=0
+ AND NOT EXISTS (SELECT 1 FROM vote_motion_archive WHERE vote_key='community:'||p.id)`
 	).all<Proposal>();
 	if (!events.length) return;
 	const { results } = await env.DB.prepare(
@@ -79,7 +80,8 @@ export async function notifyCommunityMembers(env: NoticeEnv) {
 			// Claim each recipient separately. An interrupted send becomes retryable after ten minutes.
 			const now = Date.now();
 			const claim = await env.DB.prepare(
-				`INSERT INTO community_consent_emails(event_id,member_id,reserved_at) VALUES(?1,?2,?3)
+				`INSERT INTO community_consent_emails(event_id,member_id,reserved_at)
+ SELECT ?1,?2,?3 WHERE NOT EXISTS (SELECT 1 FROM vote_motion_archive WHERE vote_key='community:'||?1)
  ON CONFLICT(event_id,member_id) DO UPDATE SET reserved_at=excluded.reserved_at
  WHERE sent_at IS NULL AND reserved_at <= ?3-600000`
 			)

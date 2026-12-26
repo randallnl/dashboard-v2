@@ -1,5 +1,7 @@
+import { openMotions } from '$lib/server/votes/open-motions';
 import {
 	DiscordVoteNotificationRepository,
+	VoteRepository,
 	EquipmentRequestRepository,
 	ProjectEventRepository
 } from '$lib/server/db';
@@ -82,22 +84,9 @@ export async function postVoteToDiscord(
 	if (!response.ok) throw new Error(`Discord webhook returned HTTP ${response.status}`);
 }
 
-async function availableVotes(env: VoteNotifierEnv, now: Date): Promise<Vote[]> {
-	const token = await mondayToken(env.MONDAY_API_TOKEN);
-	const [motions, community, equipment] = await Promise.all([
-		new VoteDirectory(new MondayClient(token)).listMotions(),
-		new ProjectEventRepository(env.DB).list({ source: 'community' }),
-		new EquipmentRequestRepository(env.DB).list()
-	]);
-	return [
-		...motions,
-		...communityConsentVotes(community, now),
-		...equipmentConsentVotes(equipment, now)
-	];
-}
-
 export async function notifySpecificVote(env: VoteNotifierEnv, voteId: string) {
-	const votes = await availableVotes(env, new Date());
+	const directory = new VoteDirectory(new MondayClient(await mondayToken(env.MONDAY_API_TOKEN)));
+	const votes = await openMotions(env.DB, directory, true);
 	const vote = votes.find((candidate) => candidate.id === voteId);
 	if (!vote)
 		throw new Error('That motion is no longer available. Refresh the motions and try again.');
@@ -131,11 +120,14 @@ export async function notifyNewVotes(env: VoteNotifierEnv, scheduledTime: number
 		attempt('equipment_requests', () => new EquipmentRequestRepository(env.DB).list(), []),
 		webhookUrlPromise
 	]);
+	const archived = await new VoteRepository(env.DB).archivedKeys();
 	const votes = [
 		...motions,
 		...communityConsentVotes(community, now),
 		...equipmentConsentVotes(equipment, now)
-	].filter((vote) => vote.id.startsWith('community:') || recentVote(vote, now));
+	].filter(
+		(vote) => !archived.has(vote.id) && (vote.id.startsWith('community:') || recentVote(vote, now))
+	);
 	const repository = new DiscordVoteNotificationRepository(env.DB);
 	let posted = 0;
 	let failed = 0;

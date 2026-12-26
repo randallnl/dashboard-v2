@@ -4,10 +4,10 @@ import {
 	requireVoter,
 	requireWritableMemberView
 } from '$lib/server/auth/member-context';
-import { EquipmentRequestRepository, ProjectEventRepository, VoteRepository } from '$lib/server/db';
+import { VoteRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { hasDuplicateVote, OBJECTION_RESPONSE, VoteDirectory } from '$lib/server/monday/votes';
-import { communityConsentVotes, equipmentConsentVotes } from '$lib/server/votes/eligibility';
+import { openMotions } from '$lib/server/votes/open-motions';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -29,19 +29,11 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 
 	const token = await mondayToken(env!.MONDAY_API_TOKEN);
 	const directory = new VoteDirectory(new MondayClient(token));
-	const [motions, logs, community, equipment] = await Promise.all([
-		directory.listMotions(),
-		directory.listVoteLog(),
-		new ProjectEventRepository(env!.DB).list({ source: 'community' }),
-		new EquipmentRequestRepository(env!.DB).list()
+	const [motions, logs] = await Promise.all([
+		openMotions(env!.DB, directory, context.capabilities.isAdmin || isCoLabMember(context.member)),
+		directory.listVoteLog()
 	]);
-	const vote = [
-		...motions,
-		...(context.capabilities.isAdmin || isCoLabMember(context.member)
-			? communityConsentVotes(community)
-			: []),
-		...equipmentConsentVotes(equipment)
-	].find((candidate) => candidate.id === voteId);
+	const vote = motions.find((candidate) => candidate.id === voteId);
 	if (!vote) error(404, 'This motion is no longer eligible for voting.');
 	if (hasDuplicateVote(logs, context.viewer.id, vote)) {
 		error(409, 'You have already voted on this motion.');
@@ -49,7 +41,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 
 	const repository = new VoteRepository(env!.DB);
 	if (!(await repository.reserve(context.viewer.id, vote.id))) {
-		error(409, 'You have already voted on this motion.');
+		error(409, 'This motion is closed or you have already voted.');
 	}
 	try {
 		const mondayItemId = await directory.recordVote(context.viewer, vote, response, comment);
