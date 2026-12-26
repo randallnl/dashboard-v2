@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withEventTime } from '$lib/event-time';
 	import { enhance } from '$app/forms';
 	import { page as currentPage } from '$app/state';
 	import DiscordEventPublisher from '$lib/components/DiscordEventPublisher.svelte';
@@ -109,7 +110,7 @@
 	const entries = $derived(
 		Object.entries(recordFields).filter(
 			([key, value]) =>
-				!['attendees', 'goal', 'category', 'strategicGoal', 'priority', 'selectedPosterFileId'].includes(key) &&
+				!['startAt', 'endAt', 'attendees', 'goal', 'category', 'strategicGoal', 'priority', 'selectedPosterFileId'].includes(key) &&
 				typeof value === 'string' &&
 				value
 		) as Array<[string, string]>
@@ -189,8 +190,8 @@
 			{ label: 'Next milestone', value: field('nextMilestone'), explicit: true },
 			{ label: 'Deadline', value: field('deadline'), explicit: true },
 			...(nextTask ? [{ label: nextTask.title, value: nextTask.dueDate, explicit: true }] : []),
-			{ label: 'Project start', value: recordDate, explicit: false },
-			{ label: 'Project end', value: recordEndDate, explicit: false }
+			{ label: 'Project start', value: recordDate, at: field('startAt'), explicit: false },
+			{ label: 'Project end', value: recordEndDate, at: field('endAt'), explicit: false }
 		].filter((entry) => Boolean(entry.value));
 		return candidates.find(({ value }) => value >= today) ?? candidates.at(-1) ?? null;
 	});
@@ -1037,7 +1038,7 @@
 							<div class="project-hero-title-row">
 								<div class="project-hero-title-copy">
 									<h1>{recordTitle}</h1>
-									<p class="item-dashboard-date">{recordDate}</p>
+									<p class="item-dashboard-date">{withEventTime(recordDate, field('startAt'))}</p>
 								</div>
 								{#if visibleProjectHeaderPhotos.length}
 									<div
@@ -1253,7 +1254,7 @@
 						<p class="eyebrow">{milestone.explicit ? 'Next milestone' : 'Next project date'}</p>
 						<h2 id="next-milestone-title">{milestone.label}</h2>
 					</div>
-					<strong>{dateTimeLabel(milestone.value)}</strong>
+					<strong>{withEventTime(dateTimeLabel(milestone.value), 'at' in milestone ? milestone.at : '')}</strong>
 				</section>
 			{/if}
 
@@ -1473,12 +1474,12 @@
 						<dl class="event-extra-fields">
 							<div>
 								<dt>{data.record.source === 'project' ? 'Starts' : 'Date'}</dt>
-								<dd>{recordDate ? dateTimeLabel(recordDate) : 'Not scheduled'}</dd>
+								<dd>{recordDate ? withEventTime(dateTimeLabel(recordDate), field('startAt')) : 'Not scheduled'}</dd>
 							</div>
 							{#if recordEndDate}
 								<div>
 									<dt>Ends</dt>
-									<dd>{dateTimeLabel(recordEndDate)}</dd>
+									<dd>{withEventTime(dateTimeLabel(recordEndDate), field('endAt'))}</dd>
 								</div>
 							{/if}
 							<div>
@@ -1637,12 +1638,12 @@
 				<p class="eyebrow">Schedule</p>
 				<h2>Project timeline</h2>
 				<ol class="project-timeline">
-					<li><span>Start</span><strong>{dateTimeLabel(recordDate)}</strong></li>
+					<li><span>Start</span><strong>{withEventTime(dateTimeLabel(recordDate), field('startAt'))}</strong></li>
 					{#if field('deadline')}<li>
 							<span>Deadline</span><strong>{dateTimeLabel(field('deadline'))}</strong>
 						</li>{/if}
 					{#if recordEndDate}<li>
-							<span>End</span><strong>{dateTimeLabel(recordEndDate)}</strong>
+							<span>End</span><strong>{withEventTime(dateTimeLabel(recordEndDate), field('endAt'))}</strong>
 						</li>{/if}
 				</ol>
 				<div class="project-task-heading">

@@ -183,6 +183,8 @@ export type DashboardActivity = {
 export type VoteType = 'Super Majority Vote' | 'Consent Vote' | 'Simple Majority Vote';
 
 export type Vote = {
+	eventDate?: string;
+	eventStartAt?: string;
 	id: string;
 	type: VoteType;
 	question: string;

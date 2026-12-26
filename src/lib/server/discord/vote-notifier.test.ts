@@ -1,3 +1,5 @@
+import { mapCommunityEvent } from '$lib/server/monday/events';
+import { communityConsentVote } from '$lib/server/votes/eligibility';
 import type { Vote } from '$lib/types/domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { discordPayload, postVoteToDiscord, recentVote } from './vote-notifier';
@@ -16,6 +18,40 @@ const vote: Vote = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Discord vote notifications', () => {
+	it.each([
+		['00:30:00', 'Event date and time', 'Saturday, January 2, 2027 · 7:30 PM EST'],
+		[null, 'Event date', 'Sunday, January 3, 2027']
+	])(
+		'shows the proposed schedule separately from the deadline for Monday time %s',
+		(time, name, value) => {
+			const proposal = mapCommunityEvent(
+				{
+					id: '123',
+					name: 'Print night',
+					column_values: [
+						{ id: 'date_Mjj7b71V', text: '', value: JSON.stringify({ date: '2027-01-03', time }) }
+					]
+				},
+				'2026-12-01T12:00:00Z'
+			);
+			const motion = communityConsentVote(proposal)!;
+			const fields = discordPayload(motion, 'https://dashboard.example').embeds[0].fields;
+			expect(fields[0]).toEqual({ name, value, inline: false });
+			expect(fields).toContainEqual({ name: 'Respond by', value: motion.deadline, inline: true });
+			expect(
+				discordPayload({ ...motion, deadline: '' }, 'https://dashboard.example').embeds[0].fields[0]
+			).toEqual(fields[0]);
+		}
+	);
+
+	it('omits the schedule for unrelated motions and missing event dates', () => {
+		for (const motion of [vote, { ...vote, id: 'community:1', eventDate: '' }]) {
+			expect(
+				discordPayload(motion, 'https://dashboard.example').embeds[0].fields.map((f) => f.name)
+			).toEqual(['Vote type', 'Respond by']);
+		}
+	});
+
 	it('builds a mention-safe embed with dashboard and related-item links', () => {
 		const payload = discordPayload(vote, 'https://dashboard.queerlective.com/');
 

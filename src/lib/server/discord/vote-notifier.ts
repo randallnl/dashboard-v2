@@ -1,3 +1,4 @@
+import { withEventTime } from '$lib/event-time';
 import { openMotions } from '$lib/server/votes/open-motions';
 import {
 	DiscordVoteNotificationRepository,
@@ -45,6 +46,18 @@ export function recentVote(vote: Vote, now: Date): boolean {
 	return submitted <= now && submitted.getTime() >= now.getTime() - RECENT_VOTE_MS;
 }
 
+const eventDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' });
+
+function proposedEventFields(vote: Vote) {
+	if (!vote.id.startsWith('community:') || !vote.eventDate) return [];
+	const day = new Date(vote.eventDate + 'T00:00:00Z');
+	if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== vote.eventDate)
+		return [];
+	const label = eventDay.format(day);
+	const value = withEventTime(label, vote.eventStartAt);
+	return [{ name: value === label ? 'Event date' : 'Event date and time', value, inline: false }];
+}
+
 export function discordPayload(vote: Vote, dashboardUrl: string) {
 	const relatedLink = vote.linkUrl
 		? `\n\n[${vote.linkLabel || 'View related link'}](${vote.linkUrl})`
@@ -62,6 +75,7 @@ export function discordPayload(vote: Vote, dashboardUrl: string) {
 				url: `${dashboardUrl.replace(/\/$/u, '')}${votePath(vote.id)}`,
 				color: 0x194639,
 				fields: [
+					...proposedEventFields(vote),
 					{ name: 'Vote type', value: vote.type, inline: true },
 					...(vote.deadline ? [{ name: 'Respond by', value: vote.deadline, inline: true }] : [])
 				],

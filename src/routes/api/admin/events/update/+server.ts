@@ -1,3 +1,4 @@
+import { moveEventTime } from '$lib/server/monday/event-time';
 import {
 	loadMemberContext,
 	requireAdmin,
@@ -67,10 +68,18 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		error(400, 'The end date cannot be before the start date.');
 	}
 
+	const startAt = moveEventTime(update.dateValue, existing.record.startAt);
+	const endAt = moveEventTime(update.endDateValue, existing.record.endAt);
+	if (startAt === null || endAt === null) {
+		error(400, 'The event time does not exist on that date in Eastern time. Adjust the time in Monday.');
+	}
+	update.startAt = startAt;
+	update.endAt = endAt;
 	await new EventDirectory(new MondayClient(await mondayToken(env.MONDAY_API_TOKEN))).update(
 		source as ProjectEventSource,
 		eventId,
-		update
+		update,
+		existing
 	);
 	const record = {
 		...existing,
@@ -81,6 +90,8 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		location: source === 'project' ? update.location : existing.location,
 		record: {
 			...existing.record,
+			startAt,
+			endAt,
 			description: update.description,
 			...(source === 'project' ? { registrationUrl: update.registrationUrl } : {})
 		},

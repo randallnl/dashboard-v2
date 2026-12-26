@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withEventTime } from '$lib/event-time';
 	import type { ProjectEventRecord } from '$lib/types/domain';
 
 	let { events }: { events: ProjectEventRecord[] } = $props();
@@ -37,7 +38,7 @@
 				<article class="colab-events-rail-card">
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 					<a href={`/items/${event.source}/${event.id}`}>
-						<span class="colab-events-rail-date">{dateLabel(event.dateValue)}</span>
+						<span class="colab-events-rail-date">{withEventTime(dateLabel(event.dateValue), event.record.startAt)}</span>
 						<h3>{event.title}</h3>
 						{#if event.location}<p class="colab-events-rail-location">{event.location}</p>{/if}
 						{#if description(event)}

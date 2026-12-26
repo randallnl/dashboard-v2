@@ -1,3 +1,4 @@
+import { eventDate, mondayDate } from './event-time';
 import type {
 	EventAttachment,
 	ProjectEventRecord,
@@ -59,6 +60,8 @@ const COMMUNITY_COLUMNS = {
 const MEMBER_LOCATIONS = ['board room', 'colab', 'community room', 'gym'];
 
 export type ProjectEventUpdate = {
+	startAt?: string;
+	endAt?: string;
 	title: string;
 	dateValue: string;
 	endDateValue: string;
@@ -408,17 +411,21 @@ export function mapProjectEvent(item: Item, syncedAt: string): ProjectEventRecor
 	const visibleToMembers = MEMBER_LOCATIONS.some((allowed) =>
 		location.toLocaleLowerCase('en-US').includes(allowed)
 	);
+	const start = eventDate(columns.get(PROJECT_COLUMNS.start)?.value, date(columns, PROJECT_COLUMNS.start));
+	const end = eventDate(columns.get(PROJECT_COLUMNS.end)?.value, date(columns, PROJECT_COLUMNS.end));
 	return {
 		id: item.id,
 		source: 'project',
 		title: item.name,
-		dateValue: date(columns, PROJECT_COLUMNS.start),
-		endDateValue: date(columns, PROJECT_COLUMNS.end),
+		dateValue: start.day,
+		endDateValue: end.day,
 		status: text(columns, PROJECT_COLUMNS.status),
 		location,
 		owner: text(columns, PROJECT_COLUMNS.owner),
 		adminOnly: !visibleToMembers,
 		record: {
+			startAt: start.at,
+			endAt: end.at,
 			_ownerIds: (columns.get(PROJECT_COLUMNS.owner)?.persons_and_teams ?? [])
 				.filter((entry) => entry.kind === 'person')
 				.map((entry) => String(entry.id)),
@@ -447,17 +454,19 @@ export function mapProjectEvent(item: Item, syncedAt: string): ProjectEventRecor
 export function mapCommunityEvent(item: Item, syncedAt: string): ProjectEventRecord {
 	const columns = values(item);
 	const files = attachments(columns, COMMUNITY_COLUMNS.poster);
+	const start = eventDate(columns.get(COMMUNITY_COLUMNS.date)?.value, date(columns, COMMUNITY_COLUMNS.date));
 	return {
 		id: item.id,
 		source: 'community',
 		title: item.name,
-		dateValue: date(columns, COMMUNITY_COLUMNS.date),
+		dateValue: start.day,
 		endDateValue: '',
 		status: text(columns, COMMUNITY_COLUMNS.status) || 'Pending',
 		location: text(columns, COMMUNITY_COLUMNS.space),
 		owner: text(columns, COMMUNITY_COLUMNS.organizer),
 		adminOnly: false,
 		record: {
+			startAt: start.at,
 			organizerEmail: text(columns, COMMUNITY_COLUMNS.email),
 			additionalOrganizers: text(columns, COMMUNITY_COLUMNS.additionalOrganizers),
 			description: text(columns, COMMUNITY_COLUMNS.description),
@@ -560,20 +569,24 @@ export class EventDirectory {
 	async update(
 		source: ProjectEventSource,
 		itemId: string,
-		update: ProjectEventUpdate
+		update: ProjectEventUpdate,
+		previous?: Pick<ProjectEventRecord, 'dateValue' | 'endDateValue'>
 	): Promise<void> {
 		const boardId = source === 'project' ? PROJECT_BOARD_ID : COMMUNITY_BOARD_ID;
 		const columnValues: Record<string, unknown> = {
 			name: update.title,
-			[source === 'project' ? PROJECT_COLUMNS.start : COMMUNITY_COLUMNS.date]: update.dateValue
-				? { date: update.dateValue }
-				: {},
 			[source === 'project' ? PROJECT_COLUMNS.status : COMMUNITY_COLUMNS.status]: update.status,
 			[source === 'project' ? PROJECT_COLUMNS.description : COMMUNITY_COLUMNS.description]:
 				update.description
 		};
+		if (previous?.dateValue !== update.dateValue) {
+			columnValues[source === 'project' ? PROJECT_COLUMNS.start : COMMUNITY_COLUMNS.date] =
+				mondayDate(update.dateValue, update.startAt);
+		}
 		if (source === 'project') {
-			columnValues[PROJECT_COLUMNS.end] = update.endDateValue ? { date: update.endDateValue } : {};
+			if (previous?.endDateValue !== update.endDateValue) {
+				columnValues[PROJECT_COLUMNS.end] = mondayDate(update.endDateValue, update.endAt);
+			}
 			columnValues[PROJECT_COLUMNS.location] = update.location;
 			columnValues[PROJECT_COLUMNS.registration] = update.registrationUrl
 				? { url: update.registrationUrl, text: '' }

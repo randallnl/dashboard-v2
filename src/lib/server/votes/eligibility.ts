@@ -25,6 +25,8 @@ export function communityConsentVote(record: ProjectEventRecord): Vote | null {
 		id: `community:${record.id}`,
 		type: 'Consent Vote',
 		question: record.title,
+		eventDate: record.dateValue,
+		eventStartAt: recordString(record.record, 'startAt'),
 		details: recordString(record.record, 'description'),
 		submittedAt,
 		deadline: record.consentStartedAt === '' ? '' : consentDeadline(submittedAt),

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withEventTime } from '$lib/event-time';
 	import EventChecklist from './EventChecklist.svelte';
 	import type { Readiness } from '$lib/project-readiness';
 	import ContentState from '$lib/components/ContentState.svelte';
@@ -273,7 +274,7 @@
 									>
 									<h3>{record.title}</h3>
 								</div>
-								<p>{dateLabel(record.dateValue)}</p>
+								<p>{withEventTime(dateLabel(record.dateValue), record.record.startAt)}</p>
 							</div>
 							<div class="project-pills">
 								{#if record.status}
