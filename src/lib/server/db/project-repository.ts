@@ -11,6 +11,7 @@ export type ProjectEventFilters = {
 	throughDate?: string;
 	search?: string;
 	includeAdminOnly?: boolean;
+	includeCoLabProjects?: boolean;
 	sort?: ProjectEventSort;
 };
 
@@ -158,10 +159,10 @@ export class ProjectEventRepository {
 				 WHERE (?1 = '' OR source = ?1)
 				   AND (?2 = '' OR status = ?2)
 				   AND (?3 = '' OR date_value >= ?3)
-				   AND (?4 = 1 OR admin_only = 0)
+				   AND (?4 = 1 OR admin_only = 0 OR (?5=1 AND source='project' AND lower(trim(location))='colab'))
 				 ORDER BY date_value ASC, title ASC`
 			)
-			.bind(source, status, fromDate, includeAdminOnly)
+			.bind(source, status, fromDate, includeAdminOnly, filters.includeCoLabProjects ? 1 : 0)
 			.all<ProjectEventRecordRow>();
 
 		return result.results.map(mapProjectEventRow);
@@ -266,7 +267,8 @@ export class ProjectEventRepository {
 	async listForCalendar(
 		fromDate: string,
 		throughDate: string,
-		includeAdminOnly: boolean
+		includeAdminOnly: boolean,
+		includeCoLabProjects = false
 	): Promise<ProjectEventRecord[]> {
 		const result = await this.db
 			.prepare(
@@ -274,10 +276,10 @@ export class ProjectEventRepository {
 				 WHERE date_value <> ''
 				   AND date_value <= ?2
 				   AND (end_date_value = '' OR end_date_value >= ?1)
-				   AND (?3 = 1 OR admin_only = 0 OR (source = 'project' AND open_to_volunteers = 1))
+				   AND (?3 = 1 OR admin_only = 0 OR (source = 'project' AND (open_to_volunteers = 1 OR (?4=1 AND lower(trim(location))='colab'))))
 				 ORDER BY date_value ASC, title ASC`
 			)
-			.bind(fromDate, throughDate, includeAdminOnly ? 1 : 0)
+			.bind(fromDate, throughDate, includeAdminOnly ? 1 : 0, includeCoLabProjects ? 1 : 0)
 			.all<ProjectEventRecordRow>();
 		return result.results.map(mapProjectEventRow);
 	}

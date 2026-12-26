@@ -88,7 +88,15 @@
 					<div class="assigned-list">
 						{#each assigned as project (project.id)}
 							<a href={resolve('/items/[source]/[id]', { source: 'project', id: project.id })}>
-								<span><b>{project.hosting ? 'Host' : 'Volunteer'}</b>{project.status}</span>
+								<span
+									><b
+										>{project.hosting === null
+											? 'At CoLab'
+											: project.hosting
+												? 'Host'
+												: 'Volunteer'}</b
+									>{project.status}</span
+								>
 								<strong>{project.title} →</strong>
 								<small
 									>{[project.dateValue || 'Date TBD', project.location]
@@ -96,7 +104,7 @@
 										.join(' · ')}</small
 								>
 							</a>
-						{:else}<p>All your assigned projects are complete.</p>{/each}
+						{:else}<p>All projects here are complete.</p>{/each}
 					</div>
 				</section>
 			{/if}

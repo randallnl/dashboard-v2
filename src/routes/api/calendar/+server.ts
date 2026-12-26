@@ -1,4 +1,4 @@
-import {isVolunteerMember} from '$lib/auth/capabilities';
+import { isCoLabMember, isVolunteerMember } from '$lib/auth/capabilities';
 import { monthBounds } from '$lib/calendar/month';
 import { loadMemberContext } from '$lib/server/auth/member-context';
 import {
@@ -70,7 +70,8 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 		new ProjectEventRepository(env!.DB).listForCalendar(
 			bounds.from,
 			bounds.through,
-			context.capabilities.isAdmin || context.capabilities.canManageProjects
+			context.capabilities.isAdmin || context.capabilities.canManageProjects,
+			isCoLabMember(context.member)
 		),
 		new VolunteerRepository(env!.DB).listKeysForMember(context.member.id),
 		new VolunteerRepository(env!.DB).listParticipantKeysForMember(context.member.id),

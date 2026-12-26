@@ -1,6 +1,6 @@
 import { isCompletedProject } from '$lib/project-status';
 import {newYorkDate} from '$lib/public/colab-updates';
-import {isVolunteerMember} from '$lib/auth/capabilities';
+import { isCoLabMember, isVolunteerMember } from '$lib/auth/capabilities';
 import {
 	FinanceReconciliationRepository,
 	FinanceReportSnapshotRepository,
@@ -58,8 +58,8 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		const [allRecords, hostKeys, volunteerKeys, participantKeys] = await Promise.all([
 			new ProjectEventRepository(db).list({
 				fromDate: today,
-				includeAdminOnly:
-					layout.viewerCapabilities.isAdmin || layout.viewerCapabilities.canManageProjects
+				includeCoLabProjects: isCoLabMember(layout.member),
+				includeAdminOnly: layout.capabilities.isAdmin || layout.capabilities.canManageProjects
 			}),
 			new HostRepository(db).listKeysForMember(layout.member.id),
 			new VolunteerRepository(db).listKeysForMember(layout.member.id),

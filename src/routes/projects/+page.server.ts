@@ -1,4 +1,4 @@
-import { assignedProjects, assignedSubmissionGroups } from '$lib/server/project-access';
+import { memberProjects, assignedSubmissionGroups } from '$lib/server/project-access';
 import { isCompletedProject } from '$lib/project-status';
 import { listOpportunities, taskSignup } from '$lib/server/volunteer-tasks';
 import { error } from '@sveltejs/kit';
@@ -15,7 +15,7 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 		!manager && platform?.env.DB
 			? await Promise.all([
 					listOpportunities(platform.env.DB, layout.member.id),
-					assignedProjects(platform.env.DB, layout.member.id)
+					memberProjects(platform.env.DB, layout.member)
 				])
 			: [[], []];
 	const canManageSubmissions = !!layout.capabilities?.isAdmin && !layout.isViewingAs;

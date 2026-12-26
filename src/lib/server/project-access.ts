@@ -13,34 +13,39 @@ const assignments = `
 type AssignedProject = Pick<
 	ProjectEventRecord,
 	'id' | 'title' | 'status' | 'dateValue' | 'location'
-> & { hosting: number };
+> & { hosting: number | null };
 
-export async function assignedProjects(db: D1Database, memberId: string) {
+export async function memberProjects(
+	db: D1Database,
+	member: Pick<Member, 'id' | 'membershipType'>
+) {
 	const rows = await db
 		.prepare(
 			`
  WITH assigned AS (${assignments})
  SELECT p.id,p.title,p.status,p.date_value AS dateValue,p.location,MAX(a.hosting) AS hosting
- FROM assigned a JOIN project_event_records p ON p.source='project' AND p.id=a.event_id
+ FROM project_event_records p LEFT JOIN assigned a ON p.id=a.event_id
+ WHERE p.source='project' AND (a.event_id IS NOT NULL OR (?2=1 AND lower(trim(p.location))='colab'))
  GROUP BY p.id
  ORDER BY CASE WHEN p.date_value >= date('now') THEN 0 WHEN p.date_value='' THEN 1 ELSE 2 END,
  CASE WHEN p.date_value >= date('now') THEN p.date_value END,
  p.date_value DESC,p.title COLLATE NOCASE`
 		)
-		.bind(memberId)
+		.bind(member.id, isCoLabMember(member) ? 1 : 0)
 		.all<AssignedProject>();
 	return rows.results;
 }
 
 export async function canViewProject(
 	db: D1Database,
-	record: Pick<ProjectEventRecord, 'id' | 'source' | 'adminOnly' | 'openToVolunteers'>,
+	record: Pick<ProjectEventRecord, 'id' | 'source' | 'adminOnly' | 'openToVolunteers' | 'location'>,
 	member: Pick<Member, 'id' | 'membershipType'>,
 	capabilities: Pick<MemberCapabilities, 'isAdmin' | 'canManageProjects'>
 ) {
 	if (record.source !== 'project') return !record.adminOnly || capabilities.isAdmin;
 	if (capabilities.canManageProjects || capabilities.isAdmin || record.openToVolunteers)
 		return true;
+	if (isCoLabMember(member) && record.location.trim().toLowerCase() === 'colab') return true;
 	if (!record.adminOnly && !isVolunteerMember(member)) return true;
 	const assigned = await db
 		.prepare(`SELECT 1 FROM (${assignments}) WHERE event_id=?2 LIMIT 1`)

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { memberCapabilities } from '$lib/auth/capabilities';
-import { assignedProjects, canUseProjectTools, canViewProject } from './project-access';
+import { memberProjects, canUseProjectTools, canViewProject } from './project-access';
 
 const volunteer = { id: 'v1', membershipType: 'Volunteer' };
 const restricted = {
 	id: 'p1',
+	location: '',
 	source: 'project',
 	adminOnly: true,
 	openToVolunteers: false
@@ -48,6 +49,36 @@ describe('assigned project access', () => {
 		expect(await canViewProject(db, restricted, manager, memberCapabilities(manager))).toBe(true);
 		expect(prepare).not.toHaveBeenCalled();
 	});
+	it.each(['CoLab Only Membership', 'General Membership(Retail + CoLab)', 'Key Holder'])(
+		'includes CoLab projects for %s without an assignment',
+		async (membershipType) => {
+			const { db, bind, prepare } = database();
+			const member = { id: 'c1', membershipType };
+			expect(
+				await canViewProject(
+					db,
+					{ ...restricted, location: ' Colab ' },
+					member,
+					memberCapabilities(member)
+				)
+			).toBe(true);
+			expect(prepare).not.toHaveBeenCalled();
+			await memberProjects(db, member);
+			expect(bind).toHaveBeenCalledWith('c1', 1);
+		}
+	);
+	it.each([
+		['Volunteer', 'CoLab'],
+		['Retail Only Member', 'CoLab'],
+		['CoLab Only Membership', 'Outside CoLab'],
+		['CoLab Only Membership', '']
+	])('does not grant extra access to %s at "%s"', async (membershipType, location) => {
+		const { db } = database();
+		const member = { id: 'c1', membershipType };
+		expect(
+			await canViewProject(db, { ...restricted, location }, member, memberCapabilities(member))
+		).toBe(false);
+	});
 	it('lists member-specific host and volunteer projects without including attendee roles', async () => {
 		const { db, all, prepare, bind } = database();
 		const results = [
@@ -55,8 +86,8 @@ describe('assigned project access', () => {
 			{ id: 'p2', hosting: 0 }
 		];
 		all.mockResolvedValueOnce({ results });
-		expect(await assignedProjects(db, 'v1')).toEqual(results);
-		expect(bind).toHaveBeenCalledWith('v1');
+		expect(await memberProjects(db, volunteer)).toEqual(results);
+		expect(bind).toHaveBeenCalledWith('v1', 0);
 		const sql = prepare.mock.calls[0][0];
 		expect(sql).toContain('project_event_hosts');
 		expect(sql).toContain("status='Signed up'");
