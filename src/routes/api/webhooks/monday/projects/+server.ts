@@ -1,5 +1,8 @@
-import { syncProjectEventsFromMonday } from '$lib/server/events/sync';
-import { PROJECT_BOARD_ID } from '$lib/server/monday/events';
+import {
+	syncCommunityEventsFromMonday,
+	syncProjectEventsFromMonday
+} from '$lib/server/events/sync';
+import { COMMUNITY_BOARD_ID, PROJECT_BOARD_ID } from '$lib/server/monday/events';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -8,6 +11,7 @@ type MondayWebhookPayload = {
 	event?: {
 		boardId?: unknown;
 		pulseId?: unknown;
+		itemId?: unknown;
 		type?: unknown;
 	};
 };
@@ -68,25 +72,47 @@ export const POST: RequestHandler = async ({ platform, request, url }) => {
 	if (callbackToken(url) !== secret) error(401, 'Invalid webhook token.');
 
 	const boardId = String(payload.event?.boardId ?? '');
-	if (boardId !== PROJECT_BOARD_ID) return new Response(null, { status: 204 });
+	if (boardId !== PROJECT_BOARD_ID && boardId !== COMMUNITY_BOARD_ID)
+		return new Response(null, { status: 204 });
+	const itemId = String(payload.event?.pulseId ?? payload.event?.itemId ?? '');
+	if (boardId === COMMUNITY_BOARD_ID && itemId && !/^\d+$/u.test(itemId))
+		error(400, 'Invalid submission ID.');
 	console.info(
 		JSON.stringify({
 			event: 'monday_project_webhook_sync_requested',
-			projectId: String(payload.event?.pulseId ?? ''),
+			boardId,
+			itemId,
 			type: String(payload.event?.type ?? '')
 		})
 	);
 
+	const sync =
+		boardId === COMMUNITY_BOARD_ID
+			? syncCommunityEventsFromMonday(platform.env, itemId)
+			: syncProjectEventsFromMonday(platform.env);
 	platform.ctx.waitUntil(
-		syncProjectEventsFromMonday(platform.env).catch((cause) => {
-			console.error(
-				JSON.stringify({
-					event: 'monday_project_webhook_sync_failed',
-					projectId: String(payload.event?.pulseId ?? ''),
-					message: cause instanceof Error ? cause.message : 'Unknown error'
-				})
-			);
-		})
+		sync
+			.then(({ count, failed }) => {
+				console.info(
+					JSON.stringify({
+						event: 'monday_project_webhook_sync_finished',
+						boardId,
+						itemId,
+						count,
+						failed
+					})
+				);
+			})
+			.catch((cause) => {
+				console.error(
+					JSON.stringify({
+						event: 'monday_project_webhook_sync_failed',
+						boardId,
+						itemId,
+						message: cause instanceof Error ? cause.message : 'Unknown error'
+					})
+				);
+			})
 	);
 
 	return new Response(null, { status: 202 });

@@ -145,3 +145,24 @@ export function syncEventsFromMonday(env: ProjectSyncEnv) {
 export function syncProjectEventsFromMonday(env: ProjectSyncEnv) {
 	return syncBoard(env, true);
 }
+
+// A community webhook is not a complete project snapshot. It must never rebuild
+// Monday owner permissions or trigger project publishing.
+export async function syncCommunityEventsFromMonday(
+	env: Pick<Env, 'DB' | 'MONDAY_API_TOKEN'>,
+	itemId: string
+) {
+	const directory = new EventDirectory(new MondayClient(await mondayToken(env.MONDAY_API_TOKEN)));
+	const projects = new ProjectEventRepository(env.DB);
+	const events = await directory.communitySubmissions(itemId);
+	// Match scheduled intake for new proposals. Still sync a cleared date on an existing event.
+	if (
+		itemId &&
+		events.length &&
+		!/^\d{4}-\d{2}-\d{2}$/u.test(events[0].dateValue) &&
+		!(await projects.findById('community', itemId))
+	) {
+		return { count: 0, failed: 0, comments: 0, syncedAt: events[0].syncedAt };
+	}
+	return syncEvents({ list: async () => events }, projects, new CommentRepository(env.DB));
+}

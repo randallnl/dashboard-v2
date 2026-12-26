@@ -110,6 +110,32 @@ type Item = {
 };
 type Page = { cursor: string | null; items: Item[] };
 
+const COMMUNITY_ITEM = `
+	query CommunitySubmission($itemId: ID!, $columnIds: [String!]!) {
+		items(ids: [$itemId]) {
+			id name created_at board { id }
+			updates(limit: 100) {
+				id text_body created_at creator_id
+				creator { name }
+				replies { id text_body created_at creator_id creator { name } }
+			}
+			column_values(ids: $columnIds) {
+				id text value
+				... on FileValue {
+					files {
+						... on FileAssetValue {
+							name is_image
+							asset { public_url url_thumbnail file_extension }
+						}
+						... on FileLinkValue { name url }
+						... on FileDocValue { url }
+					}
+				}
+			}
+		}
+	}
+`;
+
 const INITIAL = `
 	query EventBoard($boardId: ID!, $columnIds: [String!]!) {
 		boards(ids: [$boardId]) {
@@ -505,6 +531,20 @@ export class EventDirectory {
 			...projects.map((item) => mapProjectEvent(item, syncedAt)),
 			...community.map((item) => mapCommunityEvent(item, syncedAt))
 		];
+	}
+
+	async communitySubmissions(itemId: string): Promise<ProjectEventRecord[]> {
+		const columnIds = Object.values(COMMUNITY_COLUMNS);
+		if (!itemId) {
+			const items = await this.listBoard(COMMUNITY_BOARD_ID, columnIds, 'community');
+			const syncedAt = new Date().toISOString();
+			return items.map((item) => mapCommunityEvent(item, syncedAt));
+		}
+		const { items } = await this.monday.request<{
+			items: (Item & { board: { id: string } })[];
+		}>(COMMUNITY_ITEM, { itemId, columnIds });
+		const item = items.find((entry) => entry.id === itemId && entry.board?.id === COMMUNITY_BOARD_ID);
+		return item ? [mapCommunityEvent(item, new Date().toISOString())] : [];
 	}
 
 	async listProjects(): Promise<ProjectEventRecord[]> {

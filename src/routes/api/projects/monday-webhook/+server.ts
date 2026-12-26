@@ -1,5 +1,5 @@
 import { requireProjectManager, loadMemberContext } from '$lib/server/auth/member-context';
-import { PROJECT_BOARD_ID } from '$lib/server/monday/events';
+import { PROJECT_BOARD_ID, COMMUNITY_BOARD_ID } from '$lib/server/monday/events';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -23,8 +23,9 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 			callbackUrl: callbackUrl.href,
 			boardId: PROJECT_BOARD_ID,
 			event: 'create_item',
+			boardIds: [PROJECT_BOARD_ID, COMMUNITY_BOARD_ID],
 			instructions:
-				'In Monday, add a board webhook or automation for item creation and use callbackUrl as its destination.'
+				'Use the same callbackUrl for new items and column changes on the Projects and Community-Led Events boards.'
 		},
 		{ headers: { 'cache-control': 'private, no-store' } }
 	);
