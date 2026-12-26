@@ -2,9 +2,10 @@
 	import { readiness, projectKey } from '$lib/project-readiness';
 	import ProjectAttention from '$lib/components/ProjectAttention.svelte';
 	import PublishingDashboard from '$lib/components/PublishingDashboard.svelte';
-	import { invalidateAll } from '$app/navigation';
+	import { beforeNavigate, afterNavigate, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { isCompletedProject } from '$lib/project-status';
 	import SubmissionReview from '$lib/components/SubmissionReview.svelte';
 	import VolunteerOpportunities from '$lib/components/VolunteerOpportunities.svelte';
@@ -14,6 +15,16 @@
 	import ProjectGantt from '$lib/components/ProjectGantt.svelte';
 	import ProjectRail from '$lib/components/WorkingOnItProjects.svelte';
 	import type { PageData } from './$types';
+
+	import {
+		attentionItems,
+		initialList,
+		readKeys,
+		saveKeys,
+		shortcuts,
+		type AttentionItem
+	} from '$lib/project-workspace';
+	import type { ReviewCount } from '$lib/project-readiness';
 
 	let { data }: { data: PageData } = $props();
 	const projectCreationFormUrl =
@@ -25,7 +36,49 @@
 		})
 	);
 	const byKey = $derived(new Map(rows.map((r) => [projectKey(r.p), r])));
-	let attention = $state<ProjectAttention>();
+	let reviewState = $state(''),
+		sequence = 0;
+	let counts = $state<ReviewCount[]>([]);
+	async function reviews() {
+		if (!data.manager || !data.canManageSubmissions) return;
+		const request = ++sequence;
+		reviewState = 'Checking submissions…';
+		try {
+			const response = await fetch('/api/projects/submissions?attention=1');
+			if (!response.ok) throw new Error();
+			const result = (await response.json()) as { counts: ReviewCount[]; partial: boolean };
+			if (request !== sequence) return;
+			counts = result.counts;
+			reviewState = result.partial ? 'Some submission groups are unavailable.' : '';
+		} catch {
+			if (request === sequence) reviewState = 'Could not check submissions.';
+		}
+	}
+	const items = $derived(attentionItems(rows, counts));
+	const firstAction = $derived.by(() => {
+		const actions = new SvelteMap<string, AttentionItem>();
+		for (const item of items) if (!actions.has(item.key)) actions.set(item.key, item);
+		return actions;
+	});
+	let view = $state(initialList());
+	let pins = $state<string[]>([]),
+		recent = $state<string[]>([]),
+		pinWarning = $state(false);
+	function refreshShortcuts() {
+		pins = readKeys(data.member.id, 'pins');
+		recent = readKeys(data.member.id, 'recent');
+	}
+	function togglePin(key: string) {
+		pins = pins.includes(key) ? pins.filter((id) => id !== key) : [key, ...pins];
+		pinWarning = !saveKeys(data.member.id, 'pins', pins);
+	}
+	onMount(() => {
+		if (!data.manager) return;
+		refreshShortcuts();
+		void reviews();
+		window.addEventListener('storage', refreshShortcuts);
+		return () => window.removeEventListener('storage', refreshShortcuts);
+	});
 	let showCompleted = $state(false);
 	const assigned = $derived(
 		data.assignments.filter((project) => showCompleted || !isCompletedProject(project.status))
@@ -35,6 +88,7 @@
 			? data.projects
 			: data.projects.filter((project) => !isCompletedProject(project.status))
 	);
+	const recentProjects = $derived(shortcuts(recent, calendarProjects));
 	const openReviews = $derived(
 		data.canViewSubmissions && page.url.searchParams.get('tab') === 'submissions'
 	);
@@ -48,9 +102,14 @@
 		)
 	);
 	export const snapshot = {
-		capture: () => ({ activeTab, showCompleted }),
-		restore: (state: { activeTab: typeof activeTab; showCompleted: boolean }) => {
+		capture: () => ({ activeTab, showCompleted, view: $state.snapshot(view) }),
+		restore: (state: {
+			activeTab: typeof activeTab;
+			showCompleted: boolean;
+			view: ReturnType<typeof initialList>;
+		}) => {
 			if (state.activeTab === 'submissions' && !data.canViewSubmissions) return;
+			view = { ...initialList(), ...state.view };
 			activeTab = state.activeTab;
 			calendarOpened = activeTab === 'calendar';
 			submissionsOpened = activeTab === 'submissions';
@@ -59,6 +118,39 @@
 	};
 	let calendarOpened = $state(false);
 	let submissionsOpened = $state(untrack(() => openReviews));
+	// SvelteKit snapshots handle browser history. Also restore explicit links back from details.
+	const returnKey = $derived('project-return:' + data.member.id);
+	beforeNavigate(({ to }) => {
+		if (!data.manager || !to?.url.pathname.startsWith('/items/')) return;
+		try {
+			sessionStorage.setItem(
+				returnKey,
+				JSON.stringify({ ...snapshot.capture(), scroll: window.scrollY, path: to.url.pathname })
+			);
+		} catch {
+			/* History navigation still works without session storage. */
+		}
+	});
+	afterNavigate(({ from, type, to }) => {
+		if (
+			!data.manager ||
+			!from?.url.pathname.startsWith('/items/') ||
+			type === 'popstate' ||
+			to?.url.search
+		)
+			return;
+		try {
+			const saved = sessionStorage.getItem(returnKey);
+			if (!saved) return;
+			sessionStorage.removeItem(returnKey);
+			const state = JSON.parse(saved);
+			if (state.path !== from.url.pathname) return;
+			snapshot.restore(state);
+			void tick().then(() => requestAnimationFrame(() => window.scrollTo(0, state.scroll)));
+		} catch {
+			/* Ignore invalid or unavailable storage. */
+		}
+	});
 </script>
 
 <svelte:head>
@@ -148,12 +240,22 @@
 				signedIn
 			/>
 		{:else}<div class="projects-page-rails">
-				<ProjectRail kind="ongoing" projects={data.ongoingProjects} />
+				<div class="left-rail">
+					{#if pinWarning}<p role="status">
+							Pins are temporary because browser storage is unavailable.
+						</p>{/if}
+					<ProjectRail
+						kind="pins"
+						projects={shortcuts(pins, calendarProjects)}
+						onunpin={togglePin}
+					/>
+					{#if recentProjects.length}<ProjectRail kind="recent" projects={recentProjects} />{/if}
+					<ProjectRail kind="ongoing" projects={data.ongoingProjects} />
+				</div>
 
 				<div class="projects-primary-rail">
 					<section class="workspace-page-heading" aria-labelledby="projects-page-title">
 						<div>
-							<p class="eyebrow">Project workspace</p>
 							<h1 id="projects-page-title">Projects</h1>
 							<a href={resolve('/volunteer')}>Public volunteer opportunities ↗</a>
 						</div>
@@ -162,7 +264,7 @@
 							class="workspace-page-action"
 							href={projectCreationFormUrl}
 							target="_blank"
-							rel="noreferrer">Open project form ↗</a
+							rel="noreferrer">+ New project ↗</a
 						>
 					</section>
 
@@ -230,7 +332,7 @@
 					>
 						{#if submissionsOpened && data.canViewSubmissions}<SubmissionReview
 								readOnly={!data.canManageSubmissions}
-								onReviewChange={() => void attention?.reviews()}
+								onReviewChange={() => void reviews()}
 								projects={data.projects.filter((item) => item.source === 'project')}
 								initialGroup={page.url.searchParams.get('group') ?? ''}
 								initialProject={data.canManageSubmissions
@@ -248,6 +350,10 @@
 							projects={data.projects}
 							today={data.today}
 							readiness={byKey}
+							bind:view
+							{pins}
+							{togglePin}
+							{firstAction}
 							showStatusSummary
 							hideCompleted={!showCompleted}
 						/>
@@ -275,9 +381,9 @@
 
 				<div class="right-rail">
 					{#if data.facts}<ProjectAttention
-							bind:this={attention}
-							{rows}
-							admin={data.canManageSubmissions}
+							{items}
+							{reviewState}
+							retry={reviews}
 						/>{/if}<ProjectRail kind="priority" projects={data.highPriorityProjects} />
 				</div>
 			</div>
@@ -286,14 +392,27 @@
 </div>
 
 <style>
+	.workspace-page-heading div a {
+		color: #305e4c;
+		font-size: 0.85rem;
+		font-weight: 650;
+		text-underline-offset: 0.18rem;
+	}
+	.left-rail,
 	.right-rail {
 		display: grid;
 		gap: 1rem;
 		min-width: 0;
 		align-self: start;
 	}
-	.right-rail :global(.project-rail) {
-		position: static;
+	@media (max-width: 800px) {
+		.projects-page-rails .projects-primary-rail {
+			grid-row: 1;
+		}
+		.left-rail,
+		.right-rail {
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+		}
 	}
 	.projects-view-tabs {
 		flex-wrap: wrap;

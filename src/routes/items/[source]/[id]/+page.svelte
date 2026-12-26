@@ -31,10 +31,17 @@
 		ProjectTask
 	} from '$lib/types/domain';
 	import { onMount } from 'svelte';
+	import { rememberProject } from '$lib/project-workspace';
 	import { untrack } from 'svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+	$effect(() => {
+		if (!data.isViewingAs && data.capabilities.canManageProjects) {
+			rememberProject(data.member.id, data.record.source + ':' + data.record.id);
+		}
+	});
+
 	type MemberOption = { id: string; label: string };
 	type Attendee = (typeof data.attendees)[number];
 	type UpdatedProjectRecord = {
@@ -919,13 +926,12 @@
 	capabilities={data.capabilities}
 	viewerCapabilities={data.viewerCapabilities}
 	isViewingAs={data.isViewingAs}
-	source={data.record.source}
 	title={recordTitle}
 />
 
 <main class="item-dashboard" id="main-content">
-	<a href={data.record.source === 'project' ? resolve('/projects') : resolve('/?view=calendar')}
-		>← Back to dashboard</a
+	<a href={resolve('/projects')}
+		>← Back to projects</a
 	>
 
 	<div

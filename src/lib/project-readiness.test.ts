@@ -1,3 +1,4 @@
+import { attentionItems, shortcuts } from './project-workspace';
 import { expect, it } from 'vitest';
 import { readiness, type ProjectFacts } from './project-readiness';
 import type { ProjectEventRecord } from './types/domain';
@@ -102,4 +103,33 @@ it('keeps archived community proposals out of the rail and separates consent fro
 		href: expect.stringContaining('community%3A42')
 	});
 	expect(run({ ...record, status: 'Approved' }).alerts).toEqual([]);
+});
+
+it('ranks urgent actions before routine checks and links submissions to their group', () => {
+	const row = run({
+		record: { tasks: [{ title: 'Setup', dueDate: '2026-12-31', completed: false }] }
+	});
+	const items = attentionItems(
+		[row],
+		[
+			{ projectId: '42', count: 3, group: 'Test & Review' },
+			{ projectId: 'other', count: 1, group: 'Other' }
+		]
+	);
+	expect(items.map((i) => i.action)).toEqual([
+		'Review tasks',
+		'Assign host',
+		'Update details',
+		'Review submissions'
+	]);
+	expect(items[0].href).toContain('#workspace-schedule');
+	expect(items[3].href).toBe('/projects?tab=submissions&group=Test%20%26%20Review');
+});
+
+it('shows only available shortcuts and keeps project and community IDs distinct', () => {
+	const community = { ...p, source: 'community' as const };
+	expect(shortcuts(['community:42', 'project:hidden', 'project:42'], [p, community])).toEqual([
+		community,
+		p
+	]);
 });

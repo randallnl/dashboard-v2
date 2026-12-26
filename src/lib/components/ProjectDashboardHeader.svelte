@@ -1,21 +1,19 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import MemberPortalNavigation from '$lib/components/MemberPortalNavigation.svelte';
-	import type { Member, MemberCapabilities, ProjectEventSource } from '$lib/types/domain';
+	import type { Member, MemberCapabilities } from '$lib/types/domain';
 
 	let {
 		member,
 		capabilities,
 		viewerCapabilities,
 		isViewingAs,
-		source,
 		title
 	}: {
 		member: Member;
 		capabilities: MemberCapabilities;
 		viewerCapabilities: MemberCapabilities;
 		isViewingAs: boolean;
-		source: ProjectEventSource;
 		title: string;
 	} = $props();
 </script>
@@ -40,7 +38,7 @@
 <nav class="item-breadcrumbs" aria-label="Breadcrumb">
 	<a href={resolve('/')}>Dashboard</a>
 	<span aria-hidden="true">›</span>
-	<a href={resolve('/#calendar')}>{source === 'project' ? 'Projects' : 'Events'}</a>
+	<a href={resolve('/projects')}>Projects</a>
 	<span aria-hidden="true">›</span>
 	<strong aria-current="page">{title}</strong>
 </nav>

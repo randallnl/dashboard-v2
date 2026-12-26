@@ -35,7 +35,7 @@ it('renders the first 24 open projects and counts before hydration', () => {
 	expect(body).not.toContain('Workshop 24');
 	expect(body).not.toContain('Finished');
 	expect(body).toContain('Page 1 of 2');
-	expect(body).toMatch(/Open projects<\/span>\s*<strong>25/);
+	expect(body.replace(/<[^>]+>/g, ' ')).toMatch(/Open projects\s+25\b/);
 });
 
 it('places upcoming events before past and undated work without changing the calendar order', () => {
@@ -77,4 +77,26 @@ it('keeps status counts scoped to the source and completion toggle when searchin
 	expect(projectList(projects, { ...options, status: 'NO!' }, false, today).matches).toEqual([
 		projects[2]
 	]);
+});
+
+it('restores a filtered page with pin controls and compact metadata', () => {
+	const projects = Array.from({ length: 25 }, (_, i) => ({
+		...project('Studio ' + String(i).padStart(2, '0'), today, 'Ongoing'),
+		record: { strategicGoal: 'Hidden strategy', priority: 'High' }
+	}));
+	const { body } = render(AdminProjectsPanel, {
+		props: {
+			projects,
+			today,
+			readiness: new Map(),
+			view: { ...filters, status: 'Ongoing', search: 'Studio', page: 2, advanced: true },
+			pins: ['project:Studio 24'],
+			togglePin: () => {}
+		}
+	});
+	expect(body).toContain('Page 2 of 2');
+	expect(body).toContain('Unpin Studio 24');
+	expect(body).toContain('High priority');
+	expect(body).not.toContain('Studio 00');
+	expect(body).not.toContain('Hidden strategy');
 });
