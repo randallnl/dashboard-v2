@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withEventTime } from '$lib/event-time';
 	import { page } from '$app/state';
 	import ContentState from '$lib/components/ContentState.svelte';
 	import type { Vote } from '$lib/types/domain';
@@ -20,6 +21,37 @@
 		comment: string;
 	};
 	const objection = "Don't Approve(With Comment)";
+	const choices = [
+		{ value: 'Approve', label: 'Approve', countLabel: 'Approval', icon: '✓', tone: 'yes' },
+		{ value: objection, label: 'Don’t approve', countLabel: 'Objection', icon: '!', tone: 'no' },
+		{ value: 'Abstain', label: 'Abstain', countLabel: 'Abstention', icon: '–', tone: 'neutral' }
+	];
+
+	function motionStatus(vote: EligibleVote, paused: boolean) {
+		if (archived) return 'Archived';
+		if (paused) return 'Approval paused';
+		if (vote.id.startsWith('community:') && !vote.deadline) return 'Awaiting notifications';
+		if (vote.hasVoted) return 'Voted';
+		if (vote.id.startsWith('community:') || vote.id.startsWith('equipment:')) return 'Consent vote';
+		return 'Open';
+	}
+
+	function eventLabel(vote: Vote) {
+		if (!vote.eventDate) return '';
+		const date = new Date(vote.eventDate + 'T00:00:00Z');
+		if (!Number.isFinite(date.getTime())) return vote.eventDate;
+		return withEventTime(
+			date.toLocaleDateString('en-US', {
+				weekday: 'short',
+				month: 'short',
+				day: 'numeric',
+				year: 'numeric',
+				timeZone: 'UTC'
+			}),
+			vote.eventStartAt
+		);
+	}
+
 	let { isAdmin = false, readOnly = false }: { isAdmin?: boolean; readOnly?: boolean } = $props();
 
 	let votes = $state<EligibleVote[]>([]);
@@ -34,8 +66,11 @@
 	let archiving = $state('');
 	let notifyingDiscord = $state(false);
 	let notifyingMotion = $state('');
+	let retryingEmail = $state('');
 	const busy = $derived(
-		Boolean(archiving || notifyingDiscord || notifyingMotion || submitting || loading)
+		Boolean(
+			archiving || retryingEmail || notifyingDiscord || notifyingMotion || submitting || loading
+		)
 	);
 	const expandedVotedVotes = new SvelteSet<string>();
 	const selected = $derived(page.url.searchParams.get('motion'));
@@ -112,6 +147,36 @@
 			message = cause instanceof Error ? cause.message : 'Could not send this motion to Discord.';
 		} finally {
 			notifyingMotion = '';
+		}
+	}
+
+	async function retryEmails(vote: EligibleVote) {
+		if (
+			!window.confirm(
+				`Send missing proposal emails for “${vote.question}” to CoLab members and admins? This skips previously sent emails and leaves Discord unchanged.`
+			)
+		)
+			return;
+		retryingEmail = vote.id;
+		message = '';
+		try {
+			const response = await fetch('/api/admin/votes/notify', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ voteId: vote.id, retryEmails: true })
+			});
+			const result = (await response.json()) as { failed?: number; message?: string };
+			if (!response.ok) throw new Error(result.message || 'Could not retry proposal emails.');
+			await load();
+			if (!failed) {
+				failed = Boolean(result.failed);
+				message = result.message || 'Proposal emails checked.';
+			}
+		} catch (cause) {
+			failed = true;
+			message = cause instanceof Error ? cause.message : 'Could not retry proposal emails.';
+		} finally {
+			retryingEmail = '';
 		}
 	}
 
@@ -274,29 +339,23 @@
 		<div class="vote-list">
 			{#each visibleVotes as vote (vote.id)}
 				{@const detailsExpanded = !vote.hasVoted || expandedVotedVotes.has(vote.id)}
-				<article class:voted={vote.hasVoted} class:vote-collapsed={!detailsExpanded}>
+				{@const community = vote.id.startsWith('community:')}
+				{@const consent = vote.type === 'Consent Vote'}
+				{@const counts = choices.map(
+					(choice) => vote.submissions.filter((entry) => entry.response === choice.value).length
+				)}
+				{@const paused = consent && !archived && counts[1] > 0}
+				<article class:paused class:archived>
 					<div class="vote-meta">
-						<span>{vote.type}</span>
-						{#if vote.archivedAt}<time datetime={vote.archivedAt}
-								>Archived {deadlineLabel(vote.archivedAt)}</time
-							>{:else if vote.deadline}<time datetime={vote.deadline}
-								>Consent deadline {deadlineLabel(vote.deadline)}</time
-							>{/if}
+						<span
+							>{community
+								? 'Community event'
+								: vote.id.startsWith('equipment:')
+									? 'Equipment request'
+									: vote.type}</span
+						>
+						<strong>{motionStatus(vote, paused)}</strong>
 					</div>
-					{#if !archived && vote.type === 'Consent Vote'}
-						<p class="consent-auto-approval">
-							{#if vote.id.startsWith('community:')}One objection pauses approval. If you have no
-								objection, no response is needed. {#if !vote.deadline}The 48-hour window begins once
-									notifications are sent.{/if}
-							{:else}Automatically approves after 48 hours unless a member selects “Don’t approve.”{/if}
-						</p>
-					{/if}
-					{#if vote.submittedBy}
-						<p class="vote-submitter">
-							<span aria-hidden="true">Community-led event</span>
-							<strong>Submitted by {vote.submittedBy}</strong>
-						</p>
-					{/if}
 					<h3>
 						{#if vote.titleUrl}
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
@@ -305,26 +364,68 @@
 							{vote.question}
 						{/if}
 					</h3>
-					{#if isAdmin && !readOnly && !archived}
-						<button
-							type="button"
-							class="vote-discord-button archive-button"
-							disabled={busy}
-							onclick={() => archive(vote)}
-							>{archiving === vote.id ? 'Archiving…' : 'Archive motion'}</button
-						>
-						<button
-							type="button"
-							class="vote-discord-button"
-							onclick={() => notifySpecificMotion(vote)}
-							disabled={busy}
-						>
-							{notifyingMotion === vote.id ? 'Sending…' : 'Send this motion to Discord'}
-						</button>
+					{#if vote.submittedBy}<div class="organizer">
+							Submitted by <strong>{vote.submittedBy}</strong>
+						</div>{/if}
+					{#if vote.eventDate || vote.eventLocation}
+						<div class="event-info">
+							<svg
+								width="17"
+								height="17"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								aria-hidden="true"
+								><rect x="3" y="5" width="18" height="16" rx="3" /><path
+									d="M3 10h18M8 2v6M16 2v6"
+								/></svg
+							>
+							<span>{[eventLabel(vote), vote.eventLocation].filter(Boolean).join(' · ')}</span>
+						</div>
 					{/if}
+					{#if vote.archivedAt || (!archived && vote.deadline)}
+						<div class="deadline">
+							<svg
+								width="16"
+								height="16"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg
+							>
+							<time datetime={vote.archivedAt || vote.deadline}
+								>{vote.archivedAt ? 'Archived' : 'Voting closes'}
+								{deadlineLabel(vote.archivedAt || vote.deadline)}</time
+							>
+						</div>
+					{/if}
+					{#if !archived && consent}
+						<div class="consent-rule">
+							{#if paused}An objection has paused automatic approval.
+							{:else if community && !vote.deadline}The 48-hour review starts after notifications go
+								out. One objection pauses approval.
+							{:else}Automatic approval after 48 hours unless someone objects.{/if}
+							{#if community && !paused}
+								No response needed if you have no objection.{/if}
+						</div>
+					{/if}
+					<div class="tally">
+						{#each choices as choice, i (choice.value)}
+							<div class={choice.tone}>
+								<b><span aria-hidden="true">{choice.icon}</span> {counts[i]}</b
+								>{choice.countLabel}{counts[i] === 1 ? '' : 's'}
+							</div>
+						{/each}
+					</div>
 					{#if vote.hasVoted}
 						<div class="recorded-vote recorded-vote-heading">
-							<span class="recorded-pill">Your vote: {vote.recordedResponse || 'Recorded'}</span>
+							<span class="recorded-pill"
+								>Your vote: {(vote.recordedResponse === objection
+									? 'Don’t approve'
+									: vote.recordedResponse) || 'Recorded'}</span
+							>
 							<button
 								type="button"
 								class="vote-details-toggle"
@@ -349,45 +450,88 @@
 					{/if}
 					{#if !archived && !vote.hasVoted}
 						<div class="vote-form">
-							<label>
-								<span>Your response</span>
-								<select bind:value={responses[vote.id]} disabled={readOnly}>
-									<option value="">Choose…</option>
-									<option value="Approve">Approve</option>
-									<option value={objection}>Don’t approve (with comment)</option>
-									<option value="Abstain">Abstain</option>
-								</select>
-							</label>
+							<fieldset disabled={busy || readOnly}>
+								<legend>Your response</legend>
+								<div class="response-options">
+									{#each choices as choice (choice.value)}
+										<label class={choice.tone}>
+											<input
+												type="radio"
+												name={'response-' + vote.id}
+												value={choice.value}
+												bind:group={responses[vote.id]}
+											/>
+											{choice.label}
+										</label>
+									{/each}
+								</div>
+							</fieldset>
 							{#if responses[vote.id] === objection}
 								<label>
 									<span>Required comment</span>
 									<textarea bind:value={comments[vote.id]} rows="3" required></textarea>
 								</label>
 							{/if}
-							<button type="button" onclick={() => submit(vote)} disabled={busy || readOnly}>
+							<button
+								type="button"
+								onclick={() => submit(vote)}
+								disabled={busy ||
+									readOnly ||
+									!responses[vote.id] ||
+									(responses[vote.id] === objection && !comments[vote.id]?.trim())}
+							>
 								{submitting === vote.id ? 'Recording…' : readOnly ? 'View only' : 'Vote now'}
 							</button>
 						</div>
 					{/if}
-					{#if detailsExpanded}
-						<div class="vote-summary">
-							<h4>Submitted votes <span>{vote.submissions.length}</span></h4>
-							{#if vote.submissions.length}
-								<ul>
-									{#each vote.submissions as submission (submission.id)}
-										<li>
-											<div>
-												<strong>{submission.memberName}</strong>
-												<span>{submission.response || 'Recorded'}</span>
-											</div>
-											{#if submission.comment}<p>{submission.comment}</p>{/if}
-										</li>
-									{/each}
-								</ul>
-							{:else}
-								<p>No votes submitted yet.</p>
+					{#if detailsExpanded && vote.submissions.length}
+						<details class="vote-summary" open={paused}>
+							<summary>Responses and comments ({vote.submissions.length})</summary>
+							<ul>
+								{#each vote.submissions as submission (submission.id)}
+									<li>
+										<div>
+											<strong>{submission.memberName}</strong>
+											<span
+												>{submission.response === objection
+													? 'Don’t approve'
+													: submission.response || 'Recorded'}</span
+											>
+										</div>
+										{#if submission.comment}<p>{submission.comment}</p>{/if}
+									</li>
+								{/each}
+							</ul>
+						</details>
+					{/if}
+					{#if isAdmin && !readOnly && !archived}
+						<footer class="motion-tools">
+							{#if vote.id.startsWith('community:') && !vote.deadline}
+								<button
+									type="button"
+									class="vote-discord-button"
+									disabled={busy}
+									onclick={() => retryEmails(vote)}
+								>
+									{retryingEmail === vote.id ? 'Sending emails…' : 'Retry missing emails'}
+								</button>
 							{/if}
-						</div>
+							<button
+								type="button"
+								class="vote-discord-button archive-button"
+								disabled={busy}
+								onclick={() => archive(vote)}
+								>{archiving === vote.id ? 'Archiving…' : 'Archive motion'}</button
+							>
+							<button
+								type="button"
+								class="vote-discord-button"
+								onclick={() => notifySpecificMotion(vote)}
+								disabled={busy}
+							>
+								{notifyingMotion === vote.id ? 'Sending…' : 'Send this motion to Discord'}
+							</button>
+						</footer>
 					{/if}
 				</article>
 			{/each}

@@ -11,14 +11,10 @@ import { sendShiftSwitchEmail } from '$lib/server/shifts/switch-email';
 import { resolveExpiredCommunityConsentVotes } from '$lib/server/votes/consent-resolution';
 import { syncQuickBooksFinanceSnapshotIfDue } from '$lib/server/quickbooks/finance-sync';
 
-type ScheduledSyncResults = [
-	Awaited<ReturnType<typeof syncShiftsFromMonday>>,
-	Awaited<ReturnType<typeof syncEventsFromMonday>>,
-	Awaited<ReturnType<typeof syncMembersFromMonday>>,
-	Awaited<ReturnType<typeof syncGivebutterFromMonday>>,
-	Awaited<ReturnType<typeof syncEquipmentRequestsFromMonday>>,
-	Awaited<ReturnType<typeof sendShiftSwitchReminders>>
-];
+function completed<T>(result: PromiseSettledResult<T>): T {
+	if (result.status === 'rejected') throw result.reason;
+	return result.value;
+}
 
 async function sendShiftSwitchReminders(env: CronEnv): Promise<number> {
 	const today = new Date().toISOString().slice(0, 10);
@@ -67,26 +63,20 @@ export async function runScheduledShiftSync(
 ): Promise<void> {
 	const startedAt = Date.now();
 	try {
-		let syncFailure: unknown;
-		let syncResults: ScheduledSyncResults | undefined;
-		try {
-			syncResults = await Promise.all([
-				syncShiftsFromMonday(env),
-				syncEventsFromMonday(env),
-				syncMembersFromMonday(env),
-				syncGivebutterFromMonday(env),
-				syncEquipmentRequestsFromMonday(env),
-				sendShiftSwitchReminders(env)
-			]);
-		} catch (cause) {
-			syncFailure = cause;
-		}
-
-		if (!syncResults) throw syncFailure;
+		const results = await Promise.allSettled([
+			syncShiftsFromMonday(env),
+			syncEventsFromMonday(env),
+			syncMembersFromMonday(env),
+			syncGivebutterFromMonday(env),
+			syncEquipmentRequestsFromMonday(env),
+			sendShiftSwitchReminders(env)
+		] as const);
+		const eventSync = results[1].status === 'fulfilled' ? results[1].value : null;
+		const memberSync = results[2].status === 'fulfilled' ? results[2].value : null;
 
 		let consentResolutions = { reviewed: 0, approved: 0, objected: 0, failed: 0 };
 		try {
-			if (!syncResults[1].failed) {
+			if (eventSync && !eventSync.failed) {
 				consentResolutions = await resolveExpiredCommunityConsentVotes(
 					env,
 					new Date(scheduledTime)
@@ -103,7 +93,7 @@ export async function runScheduledShiftSync(
 
 		let discordVotes = { eligible: 0, posted: 0, failed: 0 };
 		try {
-			discordVotes = await notifyNewVotes(env, scheduledTime);
+			if (eventSync) discordVotes = await notifyNewVotes(env, scheduledTime);
 		} catch (cause) {
 			console.error(
 				JSON.stringify({
@@ -113,12 +103,27 @@ export async function runScheduledShiftSync(
 			);
 		}
 
-		if (!syncResults[1].failed && !syncResults[2].failed && syncResults[2].count > 0) {
+		if (eventSync && memberSync && !memberSync.failed && memberSync.count > 0) {
 			try {
-				await notifyCommunityMembers(env);
-			} catch {
-				console.error(JSON.stringify({ event: 'community_consent_notifications_failed' }));
+				// During a partial project sync, only use proposals refreshed in this run.
+				await notifyCommunityMembers(env, eventSync.failed ? { syncedAt: eventSync.syncedAt } : {});
+			} catch (cause) {
+				console.error(
+					JSON.stringify({
+						event: 'community_consent_notifications_failed',
+						message: cause instanceof Error ? cause.message : 'Unknown notification error'
+					})
+				);
 			}
+		} else {
+			console.warn(
+				JSON.stringify({
+					event: 'community_notices_waiting_for_sync',
+					eventsAvailable: !!eventSync,
+					memberCount: memberSync?.count,
+					memberFailed: memberSync?.failed
+				})
+			);
 		}
 		let quickBooksSnapshot = { skipped: true, reason: 'Not attempted.' };
 		try {
@@ -129,7 +134,13 @@ export async function runScheduledShiftSync(
 			quickBooksSnapshot = { skipped: true, reason: `Failed: ${message}` };
 		}
 
-		const [shifts, events, members, givebutter, equipment, switchReminders] = syncResults;
+		// Keep unrelated failures visible to monitoring after independent work finishes.
+		const shifts = completed(results[0]);
+		const events = completed(results[1]);
+		const members = completed(results[2]);
+		const givebutter = completed(results[3]);
+		const equipment = completed(results[4]);
+		const switchReminders = completed(results[5]);
 		console.log(
 			JSON.stringify({
 				event: 'scheduled_shift_sync_completed',

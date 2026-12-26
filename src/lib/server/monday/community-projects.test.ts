@@ -127,3 +127,27 @@ it('rechecks the Monday group and status before auto-approval', async () => {
 	for (let index = 0; index < 3; index++)
 		expect(await directory.isPendingProposal('123', 'project')).toBe(false);
 });
+
+it('queues the live plural form group and uses the selected space only for community events', () => {
+	const location = { id: 'dropdown_mknqezw8', text: 'CoLab', value: null };
+	const form = {
+		...proposal,
+		group: { title: 'Community Led Events' },
+		column_values: [...proposal.column_values, location]
+	};
+	const event = mapProjectEvent(form, now);
+	expect(communityConsentVote(event)).toMatchObject({
+		id: 'community:123',
+		eventLocation: 'CoLab',
+		deadline: ''
+	});
+	expect(
+		mapProjectEvent(
+			{ ...form, column_values: [location, { id: 'text_mm17ts1g', text: 'Studio', value: null }] },
+			now
+		).location
+	).toBe('Studio');
+	const other = mapProjectEvent({ ...form, group: { title: 'Community Led Events Archive' } }, now);
+	expect(other.location).toBe('');
+	expect(communityConsentVote(other)).toBeNull();
+});

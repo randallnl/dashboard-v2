@@ -6,7 +6,9 @@
 	--workspace-gap: 1.2rem;
 	--workspace-gutter: clamp(1rem, 2vw, 2.5rem);
 	--workspace-width: calc(100% - 2 * var(--workspace-gutter));
-	--workspace-with-rails: calc(var(--workspace-center) + 2 * (var(--workspace-side) + var(--workspace-gap)));
+	--workspace-with-rails: calc(
+		var(--workspace-center) + 2 * (var(--workspace-side) + var(--workspace-gap))
+	);
 	font-family: 'DM Sans', system-ui, sans-serif;
 	color: #17251e;
 	background: #f3efe6;
@@ -7575,7 +7577,9 @@ h2 {
 
 .project-detail-rails {
 	display: grid;
-	grid-template-columns: var(--workspace-side) minmax(0, var(--workspace-center)) var(--workspace-side);
+	grid-template-columns: var(--workspace-side) minmax(0, var(--workspace-center)) var(
+			--workspace-side
+		);
 	align-items: start;
 	justify-content: center;
 	gap: var(--workspace-gap);
@@ -9311,6 +9315,7 @@ h2 {
 }
 
 .vote-admin-actions {
+	flex-wrap: wrap;
 	display: flex;
 	align-items: center;
 	gap: 0.8rem;
@@ -9344,64 +9349,133 @@ h2 {
 }
 
 .vote-list article {
-	padding: 1.4rem;
+	--accent: #23604e;
+	--tint: #e1efe6;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	padding: clamp(1rem, 2vw, 1.4rem);
 	border: 1px solid #d2c6b4;
+	border-top: 5px solid var(--accent);
 	border-radius: 1rem;
-	background: #faf7f0;
-}
-
-.vote-list article.voted {
-	background: #e7eee8;
-}
-
-.vote-list article.vote-collapsed {
+	background: #fffdf8;
+	container-type: inline-size;
 	align-self: start;
 }
-
-.vote-meta {
+.vote-list article.paused {
+	--accent: #963c26;
+	--tint: #fce6da;
+}
+.vote-list article.archived {
+	--accent: #555e66;
+	--tint: #edf0f2;
+}
+.vote-meta,
+.event-info,
+.deadline,
+.motion-tools {
 	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+}
+.vote-meta,
+.motion-tools {
 	flex-wrap: wrap;
+}
+.vote-meta {
 	justify-content: space-between;
-	gap: 0.5rem;
-	color: #875138;
-	font-size: 0.7rem;
-	font-weight: 700;
+	color: var(--accent);
+	font-size: 0.72rem;
+	font-weight: 800;
+	letter-spacing: 0.055em;
 	text-transform: uppercase;
 }
-
-.consent-auto-approval {
-	margin: 0.7rem 0 0;
-	color: #536159;
-	font-size: 0.75rem;
-	font-weight: 650;
+.vote-meta strong {
+	padding: 0.35rem 0.65rem;
+	border-radius: 2rem;
+	background: var(--tint);
+	letter-spacing: 0.015em;
 }
-
-.vote-submitter {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.45rem 0.75rem;
-	margin: 0.85rem 0 0;
+.vote-list h3 {
+	margin: 0.85rem 0 0.5rem;
+	font-size: 1.25rem;
+	line-height: 1.22;
+}
+.vote-list .organizer,
+.vote-list .consent-rule {
+	font-size: 0.83rem;
+	color: #505e57;
+	line-height: 1.45;
+}
+.event-info,
+.deadline {
+	margin: 0.65rem 0;
+	font-weight: 750;
+	font-size: 0.85rem;
 	color: #194639;
 }
-
-.vote-submitter span {
-	padding: 0.3rem 0.55rem;
-	border-radius: 999px;
-	background: #dceae1;
-	font-size: 0.68rem;
-	font-weight: 800;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
+.vote-list svg {
+	flex: none;
 }
-
-.vote-submitter strong {
-	font-size: 0.9rem;
+.vote-list .deadline {
+	color: #884428;
+	font-size: 0.8rem;
 }
-
-.vote-list h3 {
-	margin: 1.25rem 0 0.7rem;
-	font-size: 1.35rem;
+.vote-list .paused .consent-rule {
+	color: var(--accent);
+	font-weight: 700;
+}
+.vote-list .yes {
+	--ink: #1b6248;
+	--wash: #e1f1e8;
+}
+.vote-list .no {
+	--ink: #963c26;
+	--wash: #fce8df;
+}
+.vote-list .neutral {
+	--ink: #4b516b;
+	--wash: #ececf6;
+}
+.vote-list .tally,
+.response-options {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0.35rem;
+}
+.vote-list .tally {
+	margin-top: 1rem;
+}
+.vote-list .tally div {
+	background: var(--wash);
+	color: var(--ink);
+	border-radius: 0.65rem;
+	padding: 0.55rem 0.15rem;
+	text-align: center;
+	font-size: 0.73rem;
+	font-weight: 700;
+}
+.vote-list .tally b {
+	display: block;
+	font-size: 1.15rem;
+}
+.vote-list .tally b span {
+	display: inline-grid;
+	place-items: center;
+	vertical-align: middle;
+	background: var(--ink);
+	color: white;
+	border-radius: 50%;
+	width: 1rem;
+	height: 1rem;
+	font: bold 0.78rem/1 system-ui;
+}
+.motion-tools {
+	border-top: 1px solid #ddd3c3;
+	margin-top: 1rem;
+	padding-top: 0.8rem;
+}
+.motion-tools .vote-discord-button {
+	margin: 0;
 }
 
 .vote-title-link {
@@ -9464,7 +9538,76 @@ h2 {
 	font-weight: 700;
 }
 
-.vote-form select,
+.vote-form fieldset {
+	border: 0;
+	min-width: 0;
+	padding: 0;
+	margin: 0;
+}
+.vote-form legend {
+	font-size: 0.8rem;
+	font-weight: 800;
+	padding: 0 0 0.5rem;
+}
+.vote-form .response-options label {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.35rem;
+	cursor: pointer;
+	border: 1px solid #ccc5b8;
+	border-radius: 0.55rem;
+	min-height: 2.75rem;
+	padding: 0.35rem;
+	color: var(--ink);
+}
+.response-options input {
+	margin: 0;
+	accent-color: var(--ink);
+}
+.response-options label:has(:checked),
+.response-options label:hover {
+	background: var(--wash);
+	border-color: var(--ink);
+}
+.vote-form button {
+	background: #194639;
+	color: white;
+	border: none;
+	border-radius: 0.55rem;
+	padding: 0.75rem;
+	font-weight: 800;
+	cursor: pointer;
+}
+.vote-form button:disabled {
+	background: #e5e7e2;
+	color: #555e57;
+	cursor: default;
+}
+@container (max-width: 355px) {
+	.vote-form .response-options label {
+		flex-direction: column;
+		text-align: center;
+	}
+	.vote-list .tally div {
+		font-size: 0.68rem;
+	}
+}
+@container (max-width: 255px) {
+	.vote-list .tally,
+	.response-options {
+		grid-template-columns: 1fr;
+	}
+	.vote-list .tally div,
+	.vote-form .response-options label {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		gap: 0.4rem;
+	}
+}
+
 .vote-form textarea {
 	width: 100%;
 	padding: 0.75rem;
@@ -9486,6 +9629,7 @@ h2 {
 }
 
 .recorded-vote-heading {
+	flex-wrap: wrap;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -9519,24 +9663,11 @@ h2 {
 	border-top: 1px solid #ddd3c3;
 }
 
-.vote-summary h4 {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	margin: 0 0 0.6rem;
-	font-size: 0.8rem;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
-}
-
-.vote-summary h4 span {
-	display: grid;
-	min-width: 1.5rem;
-	height: 1.5rem;
-	place-items: center;
-	border-radius: 999px;
-	background: #e2e9e3;
-	font-size: 0.72rem;
+.vote-summary summary {
+	cursor: pointer;
+	font-size: 0.83rem;
+	font-weight: 750;
+	margin-bottom: 0.6rem;
 }
 
 .vote-summary ul {

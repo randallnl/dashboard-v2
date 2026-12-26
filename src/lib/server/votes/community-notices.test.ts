@@ -47,21 +47,24 @@ function fixture(announced = 1) {
 			};
 		}
 	};
-	const run = () =>
-		notifyCommunityMembers({
-			DB,
-			EMAIL: { send },
-			DASHBOARD_URL: 'https://dashboard.example.org',
-			LOGIN_FROM_EMAIL: 'colab@example.org',
-			LOGIN_FROM_NAME: 'CoLab'
-		} as unknown as Parameters<typeof notifyCommunityMembers>[0]);
+	const run = (filter = {}) =>
+		notifyCommunityMembers(
+			{
+				DB,
+				EMAIL: { send },
+				DASHBOARD_URL: 'https://dashboard.example.org',
+				LOGIN_FROM_EMAIL: 'colab@example.org',
+				LOGIN_FROM_NAME: 'CoLab'
+			} as unknown as Parameters<typeof notifyCommunityMembers>[0],
+			filter
+		);
 	return { run, start, send, members, proposal };
 }
 
 it('sends private proposal links and retries only unsuccessful recipients before starting review', async () => {
 	const { run, start, send } = fixture();
 	send.mockRejectedValueOnce(new Error('temporary error'));
-	await run();
+	expect(await run({ eventId: '42' })).toMatchObject({ sent: 3, pending: 1, started: 0 });
 	expect(send.mock.calls.map(([message]) => message.to)).toEqual([
 		'0@example.org',
 		'1@example.org',
@@ -72,7 +75,7 @@ it('sends private proposal links and retries only unsuccessful recipients before
 		'https://dashboard.example.org/?view=colab&tab=resources&motion=community%3A42#votes'
 	);
 	expect(start).not.toHaveBeenCalled();
-	await run();
+	expect(await run({ eventId: '42' })).toMatchObject({ sent: 1, pending: 0, started: 1 });
 	expect(send).toHaveBeenCalledTimes(5);
 	expect(send.mock.calls[4][0].to).toBe('0@example.org');
 	expect(start).toHaveBeenCalledOnce();

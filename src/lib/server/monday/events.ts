@@ -22,6 +22,7 @@ const PROJECT_COLUMNS = {
 	end: 'date_mm171v9p',
 	status: 'status',
 	location: 'text_mm17ts1g',
+	requestedSpace: 'dropdown_mknqezw8',
 	posters: 'file_mknscbex',
 	files: 'file_mkpbye8s',
 	registration: 'link_mkppdhq5',
@@ -411,17 +412,19 @@ export function attendeeEmails(value: unknown): string[] {
 }
 
 function inCommunityGroup(item: Pick<Item, 'group'>) {
-	return item.group?.title?.trim().replace(/\s+/g, ' ').toLowerCase() === 'community led event';
+	return /^community\s+led\s+events?$/iu.test(item.group?.title?.trim() ?? '');
 }
 
 export function mapProjectEvent(item: Item, syncedAt: string): ProjectEventRecord {
 	const columns = values(item);
-	const location = text(columns, PROJECT_COLUMNS.location);
+	const communityLed = inCommunityGroup(item);
+	const location =
+		text(columns, PROJECT_COLUMNS.location) ||
+		(communityLed ? text(columns, PROJECT_COLUMNS.requestedSpace) : '');
 	const files = attachments(columns, PROJECT_COLUMNS.posters, PROJECT_COLUMNS.files);
 	const visibleToMembers = MEMBER_LOCATIONS.some((allowed) =>
 		location.toLocaleLowerCase('en-US').includes(allowed)
 	);
-	const communityLed = inCommunityGroup(item);
 	const start = eventDate(columns.get(PROJECT_COLUMNS.start)?.value, date(columns, PROJECT_COLUMNS.start));
 	const end = eventDate(columns.get(PROJECT_COLUMNS.end)?.value, date(columns, PROJECT_COLUMNS.end));
 	return {
@@ -581,7 +584,8 @@ export class EventDirectory {
 		source: ProjectEventSource,
 		itemId: string,
 		update: ProjectEventUpdate,
-		previous?: Pick<ProjectEventRecord, 'dateValue' | 'endDateValue'> & { record?: ProjectEventRecord['record'] }
+		previous?: Pick<ProjectEventRecord, 'dateValue' | 'endDateValue'> &
+			Partial<Pick<ProjectEventRecord, 'location' | 'record'>>
 	): Promise<void> {
 		const boardId = source === 'project' ? PROJECT_BOARD_ID : COMMUNITY_BOARD_ID;
 		const columnValues: Record<string, unknown> = {
@@ -604,7 +608,10 @@ export class EventDirectory {
 			) {
 				columnValues[PROJECT_COLUMNS.end] = mondayDate(update.endDateValue, update.endAt);
 			}
-			columnValues[PROJECT_COLUMNS.location] = update.location;
+			// Avoid copying a form's requested space into the external location field.
+			if (previous?.location !== update.location) {
+				columnValues[PROJECT_COLUMNS.location] = update.location;
+			}
 			columnValues[PROJECT_COLUMNS.registration] = update.registrationUrl
 				? { url: update.registrationUrl, text: '' }
 				: null;

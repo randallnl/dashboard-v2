@@ -70,10 +70,10 @@ export class GivebutterRepository {
 
 	async removeMissing(activeIds: string[]): Promise<number> {
 		if (!activeIds.length) return 0;
-		const placeholders = activeIds.map((_, index) => `?${index + 1}`).join(', ');
+		// Keep the whole snapshot in one parameter, including boards with over 100 items.
 		const result = await this.db
-			.prepare(`DELETE FROM givebutter_signups WHERE id NOT IN (${placeholders})`)
-			.bind(...activeIds)
+			.prepare('DELETE FROM givebutter_signups WHERE id NOT IN (SELECT value FROM json_each(?1))')
+			.bind(JSON.stringify(activeIds))
 			.run();
 		return result.meta.changes;
 	}

@@ -538,3 +538,15 @@ describe('WorkTradeRepository generation runs', () => {
 		});
 	});
 });
+
+it('binds a large Givebutter snapshot as a single list and skips empty snapshots', async () => {
+	const { GivebutterRepository } = await import('./givebutter-repository');
+	const mock = createDatabaseMock();
+	const repo = new GivebutterRepository(mock.db);
+	expect(await repo.removeMissing([])).toBe(0);
+	expect(mock.prepare).not.toHaveBeenCalled();
+	const ids = Array.from({ length: 887 }, (_, i) => String(i));
+	await repo.removeMissing(ids);
+	expect(mock.prepare).toHaveBeenCalledWith(expect.stringContaining('json_each(?1)'));
+	expect(mock.bind).toHaveBeenCalledWith(JSON.stringify(ids));
+});

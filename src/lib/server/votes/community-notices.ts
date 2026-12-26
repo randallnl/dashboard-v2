@@ -41,16 +41,23 @@ export function proposalMessage(event: Proposal, base: string) {
 	};
 }
 
-export async function notifyCommunityMembers(env: NoticeEnv) {
+export async function notifyCommunityMembers(
+	env: NoticeEnv,
+	filter: { eventId?: string; syncedAt?: string } = {}
+) {
 	const { results: events } = await env.DB.prepare(
 		`
  SELECT p.source,p.id,p.title,p.date_value,p.location,
  EXISTS(SELECT 1 FROM discord_vote_notifications d WHERE d.vote_key='community:'||p.id AND d.status='sent') AS announced
  FROM project_event_records p WHERE (p.source='community' OR (p.source='project' AND json_extract(p.record_json,'$.communityLed')=1)) AND lower(trim(p.status))='pending'
  AND p.consent_started_at='' AND p.admin_only=0
+ AND (?1='' OR p.id=?1) AND (?2='' OR p.synced_at>=?2)
  AND NOT EXISTS (SELECT 1 FROM vote_motion_archive WHERE vote_key='community:'||p.id)`
-	).all<Proposal>();
-	if (!events.length) return;
+	)
+		.bind(filter.eventId ?? '', filter.syncedAt ?? '')
+		.all<Proposal>();
+	const summary = { proposals: events.length, sent: 0, pending: 0, started: 0 };
+	if (!events.length) return summary;
 	const { results } = await env.DB.prepare(
 		'SELECT id,email,membership_type AS membershipType FROM member_directory'
 	).all<Recipient>();
@@ -104,6 +111,10 @@ export async function notifyCommunityMembers(env: NoticeEnv) {
 					.bind(new Date().toISOString(), event.id, member.id, now)
 					.run();
 				if (!saved.meta.changes) ready = false;
+				else {
+					delivered.add(member.id);
+					summary.sent++;
+				}
 			} catch {
 				ready = false;
 				console.error(
@@ -115,11 +126,15 @@ export async function notifyCommunityMembers(env: NoticeEnv) {
 				);
 			}
 		}
-		if (ready)
-			await env.DB.prepare(
+		summary.pending += members.filter((member) => !delivered.has(member.id)).length;
+		if (ready) {
+			const started = await env.DB.prepare(
 				"UPDATE project_event_records SET consent_started_at=? WHERE source=? AND id=? AND (source='community' OR json_extract(record_json,'$.communityLed')=1) AND consent_started_at='' AND lower(trim(status))='pending'"
 			)
 				.bind(new Date().toISOString(), event.source, event.id)
 				.run();
+			if (started.meta.changes) summary.started++;
+		}
 	}
+	return summary;
 }
