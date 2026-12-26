@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import { isCoLabMember, isVolunteerMember } from '$lib/auth/capabilities';
 import { monthBounds } from '$lib/calendar/month';
 import { loadMemberContext } from '$lib/server/auth/member-context';
@@ -45,9 +46,9 @@ function recordFields(
 	record: Record<string, unknown>,
 	includeOperational: boolean
 ): Array<{ label: string; value: string; url: boolean }> {
-	const hidden = new Set(['description', 'posterUrl']);
+	const hidden = new Set(['description', 'posterUrl', 'startAt', 'endAt']);
 	if (!includeOperational) {
-		for (const key of ['organizerEmail', 'mondayUrl', 'itemId', 'creationLog']) hidden.add(key);
+		for (const key of ['organizerEmail', 'additionalDetails', 'mondayUrl', 'itemId', 'creationLog']) hidden.add(key);
 	}
 	return Object.entries(record)
 		.filter(([key, value]) => !hidden.has(key) && typeof value === 'string' && value.trim())
@@ -105,7 +106,7 @@ export const GET: RequestHandler = async ({ locals, platform, url }) => {
 		})),
 		...records
 			.filter(r=>r.source!=='project' || !isVolunteerMember(context.member) || r.openToVolunteers)
-			.filter((record) => !(context.capabilities.isRetailOnly && record.source === 'community'))
+			.filter((record) => !(context.capabilities.isRetailOnly && isCommunityEvent(record)))
 			.flatMap((record) => {
 				const isMine =
 					hostKeys.has(`${record.source}:${record.id}`) ||

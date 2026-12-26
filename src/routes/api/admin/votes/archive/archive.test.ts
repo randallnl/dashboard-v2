@@ -46,7 +46,7 @@ function setup(archived: boolean) {
 	vi.spyOn(VoteDirectory.prototype, 'listMotions').mockResolvedValue([]);
 	vi.spyOn(VoteDirectory.prototype, 'listVoteLog').mockResolvedValue([]);
 	vi.spyOn(EquipmentRequestRepository.prototype, 'list').mockResolvedValue([]);
-	vi.spyOn(ProjectEventRepository.prototype, 'list').mockResolvedValue([
+	vi.spyOn(ProjectEventRepository.prototype, 'communityProposals').mockResolvedValue([
 		{
 			id: '42',
 			source: 'community',
@@ -84,7 +84,7 @@ it('blocks voting on archived motions even from a stale page', async () => {
 });
 it('skips automatic approval of expired archived community motions', async () => {
 	setup(true);
-	const records = await new ProjectEventRepository({} as D1Database).list();
+	const records = await new ProjectEventRepository({} as D1Database).communityProposals();
 	records[0].consentStartedAt = '2026-01-01';
 	const result = await resolveExpiredCommunityConsentVotes({} as CronEnv, new Date('2026-01-10'));
 	expect(result.reviewed).toBe(0);

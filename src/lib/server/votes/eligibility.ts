@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import type { EquipmentRequest, ProjectEventRecord, Vote } from '$lib/types/domain';
 import { consentDeadline } from '$lib/server/monday/votes';
 
@@ -6,16 +7,16 @@ function recordString(record: Record<string, unknown>, key: string): string {
 }
 
 export function communityConsentVote(record: ProjectEventRecord): Vote | null {
-	if (
-		record.source !== 'community' ||
-		record.status.trim().toLocaleLowerCase('en-US') !== 'pending'
-	) {
+	if (!isCommunityEvent(record) || record.status.trim().toLocaleLowerCase('en-US') !== 'pending') {
 		return null;
 	}
+	// A project cannot age out of review before the first round of notices.
+	const waiting =
+		record.consentStartedAt === '' || (record.source === 'project' && !record.consentStartedAt);
 	const createdText =
 		record.consentStartedAt || recordString(record.record, 'creationLog') || record.syncedAt;
 	let created = new Date(createdText);
-	if (record.consentStartedAt === '' && Number.isNaN(created.getTime())) {
+	if (waiting && Number.isNaN(created.getTime())) {
 		created = new Date(record.syncedAt);
 	}
 	if (Number.isNaN(created.getTime())) return null;
@@ -26,12 +27,16 @@ export function communityConsentVote(record: ProjectEventRecord): Vote | null {
 		type: 'Consent Vote',
 		question: record.title,
 		eventDate: record.dateValue,
+		eventLocation: record.location,
 		eventStartAt: recordString(record.record, 'startAt'),
 		details: recordString(record.record, 'description'),
 		submittedAt,
-		deadline: record.consentStartedAt === '' ? '' : consentDeadline(submittedAt),
-		submittedBy: record.owner.trim(),
-		titleUrl: `/items/community/${encodeURIComponent(itemId)}`
+		deadline: waiting ? '' : consentDeadline(submittedAt),
+		submittedBy:
+			record.source === 'project'
+				? recordString(record.record, 'organizerName').trim()
+				: record.owner.trim(),
+		titleUrl: `/items/${record.source}/${encodeURIComponent(itemId)}`
 	};
 }
 

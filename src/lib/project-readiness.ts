@@ -1,6 +1,6 @@
 import type { ProjectEventRecord, ProjectTask } from '$lib/types/domain';
 import { isCompletedProject } from '$lib/project-status';
-import { votePath } from '$lib/community-consent';
+import { isCommunityEvent, votePath } from '$lib/community-consent';
 
 export const requirements = {
 	when: 'Date and location',
@@ -132,14 +132,14 @@ export function readiness(
 				last
 			);
 	}
-	if (!project && p.status.trim().toLowerCase() === 'pending' && !f.archived) {
+	if (isCommunityEvent(p) && p.status.trim().toLowerCase() === 'pending' && !f.archived) {
 		const expired =
 			Date.parse(p.consentStartedAt || text('creationLog')) + 48 * 3600000 <= now &&
 			p.consentStartedAt !== '';
 		alert(
 			f.objected ? 'Consent objections' : 'Pending consent',
 			f.objected ? 'Review objection' : expired ? 'Review pending event' : 'Review proposal',
-			expired ? href : votePath(projectKey(p))
+			expired ? href : votePath('community:' + p.id)
 		);
 	}
 	const article = f.article?.match(/^gid:\/\/shopify\/Article\/(\d+)$/)?.[1];

@@ -119,7 +119,7 @@
 							<a href={resolve('/items/[source]/[id]', { source: project.source, id: project.id })}>
 								<span
 									><b
-										>{project.source === 'community'
+										>{project.source === 'community' || project.communityLed
 											? 'Community event'
 											: project.hosting === -1
 												? 'Tagged'

@@ -11,6 +11,7 @@ import type { ProjectEventRecord } from '$lib/types/domain';
 
 function dashboardRecord(project: ProjectEventRecord): ProjectEventRecord {
 	const {
+		communityLed,
 		startAt,
 		priority,
 		goal,
@@ -26,6 +27,7 @@ function dashboardRecord(project: ProjectEventRecord): ProjectEventRecord {
 	return {
 		...project,
 		record: {
+			communityLed,
 			startAt,
 			priority,
 			goal,

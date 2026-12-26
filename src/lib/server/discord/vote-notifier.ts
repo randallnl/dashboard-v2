@@ -48,14 +48,27 @@ export function recentVote(vote: Vote, now: Date): boolean {
 
 const eventDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' });
 
-function proposedEventFields(vote: Vote) {
-	if (!vote.id.startsWith('community:') || !vote.eventDate) return [];
+function eventSchedule(vote: Vote) {
+	if (!vote.eventDate) return [];
 	const day = new Date(vote.eventDate + 'T00:00:00Z');
 	if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== vote.eventDate)
 		return [];
 	const label = eventDay.format(day);
 	const value = withEventTime(label, vote.eventStartAt);
 	return [{ name: value === label ? 'Event date' : 'Event date and time', value, inline: false }];
+}
+
+function proposedEventFields(vote: Vote) {
+	if (!vote.id.startsWith('community:')) return [];
+	const fields = eventSchedule(vote);
+	// The organizer is free text. Avoid posting contact details in place of a name.
+	const organizer = vote.submittedBy?.trim();
+	if (organizer && !/@|https?:|(?:\d[\s().+-]*){7}/iu.test(organizer)) {
+		fields.push({ name: 'Submitted by', value: truncate(organizer, 256), inline: true });
+	}
+	const space = vote.eventLocation?.trim();
+	if (space) fields.push({ name: 'Requested space', value: truncate(space, 256), inline: true });
+	return fields;
 }
 
 export function discordPayload(vote: Vote, dashboardUrl: string) {
@@ -128,7 +141,7 @@ export async function notifyNewVotes(env: VoteNotifierEnv, scheduledTime: number
 		),
 		attempt(
 			'community_events',
-			() => new ProjectEventRepository(env.DB).list({ source: 'community' }),
+			() => new ProjectEventRepository(env.DB).communityProposals(),
 			[]
 		),
 		attempt('equipment_requests', () => new EquipmentRequestRepository(env.DB).list(), []),

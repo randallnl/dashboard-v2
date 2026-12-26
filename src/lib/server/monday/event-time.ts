@@ -1,3 +1,4 @@
+import { eventTimeInput } from '$lib/event-time';
 import { newYorkDate } from '$lib/public/colab-updates';
 
 const localClock = new Intl.DateTimeFormat('en-GB', {
@@ -31,12 +32,26 @@ export function eventDate(value: string | null | undefined, fallback: string) {
 }
 
 // Preserve the local clock time when moving an event across a daylight-saving boundary.
-export function moveEventTime(day: string, previous: unknown) {
-	if (!day || typeof previous !== 'string' || !previous) return '';
-	const original = new Date(previous);
-	if (!Number.isFinite(original.getTime())) return '';
-	if (newYorkDate(original) === day) return previous;
-	const clock = localClock.format(original);
+export function moveEventTime(day: string, previous: unknown, requested?: unknown) {
+	// Omitted times preserve existing data for status-only saves. Empty inputs clear it.
+	if (requested === '') return '';
+	if (
+		requested !== undefined &&
+		(typeof requested !== 'string' || !day || !/^([01]\d|2[0-3]):[0-5]\d$/.test(requested))
+	)
+		return null;
+	if (!day) return '';
+	const original = typeof previous === 'string' ? new Date(previous) : null;
+	let clock = requested ? requested + ':00' : '';
+	if (
+		original &&
+		Number.isFinite(original.getTime()) &&
+		(requested === undefined || requested === eventTimeInput(previous))
+	) {
+		if (newYorkDate(original) === day) return original.toISOString();
+		clock = localClock.format(original);
+	}
+	if (!clock) return '';
 	const wallTime = Date.parse(day + 'T' + clock + 'Z');
 	for (const offset of [4, 5]) {
 		const candidate = new Date(wallTime + offset * 3600000);

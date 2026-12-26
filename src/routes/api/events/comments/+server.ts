@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import { deliverMentions } from '$lib/server/comment-mentions';
 import { memberCapabilities } from '$lib/auth/capabilities';
 import { canViewProject } from '$lib/server/project-access';
@@ -25,7 +26,7 @@ async function requestedRecord(
 	if (!record || !(await canViewProject(env.DB, record, context.member, context.capabilities))) {
 		error(404, 'Project or event not found.');
 	}
-	if (context.capabilities.isRetailOnly && record.source === 'community') {
+	if (context.capabilities.isRetailOnly && isCommunityEvent(record)) {
 		error(403, 'This event is not included with this membership.');
 	}
 	return record;
@@ -109,7 +110,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	if (!grantMemberIds.length) {
 		for (const member of members) {
 			const caps = memberCapabilities(member);
-			if (record.source === 'community' && caps.isRetailOnly) continue;
+			if (isCommunityEvent(record) && caps.isRetailOnly) continue;
 			if (await canViewProject(env.DB, record, member, caps)) notifyMemberIds.push(member.id);
 		}
 	}

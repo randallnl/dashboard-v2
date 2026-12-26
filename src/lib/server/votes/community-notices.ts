@@ -4,6 +4,7 @@ import type { Member } from '$lib/types/domain';
 
 type Recipient = Pick<Member, 'id' | 'membershipType' | 'email'>;
 type Proposal = {
+	source: 'project' | 'community';
 	id: string;
 	title: string;
 	date_value: string;
@@ -43,9 +44,9 @@ export function proposalMessage(event: Proposal, base: string) {
 export async function notifyCommunityMembers(env: NoticeEnv) {
 	const { results: events } = await env.DB.prepare(
 		`
- SELECT p.id,p.title,p.date_value,p.location,
+ SELECT p.source,p.id,p.title,p.date_value,p.location,
  EXISTS(SELECT 1 FROM discord_vote_notifications d WHERE d.vote_key='community:'||p.id AND d.status='sent') AS announced
- FROM project_event_records p WHERE p.source='community' AND lower(trim(p.status))='pending'
+ FROM project_event_records p WHERE (p.source='community' OR (p.source='project' AND json_extract(p.record_json,'$.communityLed')=1)) AND lower(trim(p.status))='pending'
  AND p.consent_started_at='' AND p.admin_only=0
  AND NOT EXISTS (SELECT 1 FROM vote_motion_archive WHERE vote_key='community:'||p.id)`
 	).all<Proposal>();
@@ -116,9 +117,9 @@ export async function notifyCommunityMembers(env: NoticeEnv) {
 		}
 		if (ready)
 			await env.DB.prepare(
-				"UPDATE project_event_records SET consent_started_at=? WHERE source='community' AND id=? AND consent_started_at='' AND lower(trim(status))='pending'"
+				"UPDATE project_event_records SET consent_started_at=? WHERE source=? AND id=? AND (source='community' OR json_extract(record_json,'$.communityLed')=1) AND consent_started_at='' AND lower(trim(status))='pending'"
 			)
-				.bind(new Date().toISOString(), event.id)
+				.bind(new Date().toISOString(), event.source, event.id)
 				.run();
 	}
 }

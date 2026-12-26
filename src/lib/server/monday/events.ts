@@ -11,6 +11,9 @@ export const PROJECT_BOARD_ID = '8390893779';
 export const COMMUNITY_BOARD_ID = '8052311890';
 
 const PROJECT_COLUMNS = {
+	organizer: 'text_mmad2wz9',
+	organizerEmail: 'text_mmadpb9g',
+	additionalDetails: 'long_textcpoc5a4u',
 	owner: 'person',
 	strategicGoal: 'dropdown_mm0smk1',
 	category: 'color_mm0srja3',
@@ -104,6 +107,7 @@ type RawUpdate = {
 	replies?: RawUpdate[] | null;
 };
 type Item = {
+	group?: { title: string } | null;
 	id: string;
 	name: string;
 	created_at?: string | null;
@@ -148,6 +152,7 @@ const INITIAL = `
 					id
 					name
 					created_at
+					group { title }
 					updates(limit: 100) {
 						id text_body created_at creator_id
 						creator { name }
@@ -200,6 +205,7 @@ const NEXT = `
 				id
 				name
 				created_at
+				group { title }
 				updates(limit: 100) {
 					id text_body created_at creator_id
 					creator { name }
@@ -404,6 +410,10 @@ export function attendeeEmails(value: unknown): string[] {
 	];
 }
 
+function inCommunityGroup(item: Pick<Item, 'group'>) {
+	return item.group?.title?.trim().replace(/\s+/g, ' ').toLowerCase() === 'community led event';
+}
+
 export function mapProjectEvent(item: Item, syncedAt: string): ProjectEventRecord {
 	const columns = values(item);
 	const location = text(columns, PROJECT_COLUMNS.location);
@@ -411,6 +421,7 @@ export function mapProjectEvent(item: Item, syncedAt: string): ProjectEventRecor
 	const visibleToMembers = MEMBER_LOCATIONS.some((allowed) =>
 		location.toLocaleLowerCase('en-US').includes(allowed)
 	);
+	const communityLed = inCommunityGroup(item);
 	const start = eventDate(columns.get(PROJECT_COLUMNS.start)?.value, date(columns, PROJECT_COLUMNS.start));
 	const end = eventDate(columns.get(PROJECT_COLUMNS.end)?.value, date(columns, PROJECT_COLUMNS.end));
 	return {
@@ -419,13 +430,19 @@ export function mapProjectEvent(item: Item, syncedAt: string): ProjectEventRecor
 		title: item.name,
 		dateValue: start.day,
 		endDateValue: end.day,
-		status: text(columns, PROJECT_COLUMNS.status),
+		status: text(columns, PROJECT_COLUMNS.status) || (communityLed ? 'Pending' : ''),
 		location,
 		owner: text(columns, PROJECT_COLUMNS.owner),
-		adminOnly: !visibleToMembers,
+		adminOnly: !communityLed && !visibleToMembers,
 		record: {
 			startAt: start.at,
 			endAt: end.at,
+			...(communityLed ? {
+				communityLed: true,
+				organizerName: text(columns, PROJECT_COLUMNS.organizer),
+				organizerEmail: text(columns, PROJECT_COLUMNS.organizerEmail),
+				additionalDetails: text(columns, PROJECT_COLUMNS.additionalDetails)
+			} : {}),
 			_ownerIds: (columns.get(PROJECT_COLUMNS.owner)?.persons_and_teams ?? [])
 				.filter((entry) => entry.kind === 'person')
 				.map((entry) => String(entry.id)),
@@ -531,15 +548,9 @@ export class EventDirectory {
 	}
 
 	async list(): Promise<ProjectEventRecord[]> {
-		const [projects, community] = await Promise.all([
-			this.listBoard(PROJECT_BOARD_ID, Object.values(PROJECT_COLUMNS), 'project'),
-			this.listBoard(COMMUNITY_BOARD_ID, Object.values(COMMUNITY_COLUMNS), 'community')
-		]);
-		const syncedAt = new Date().toISOString();
-		return [
-			...projects.map((item) => mapProjectEvent(item, syncedAt)),
-			...community.map((item) => mapCommunityEvent(item, syncedAt))
-		];
+		// The project board is the only scheduled intake. Historical records keep their
+		// original source and can still receive updates from the legacy webhook.
+		return this.listProjects();
 	}
 
 	async communitySubmissions(itemId: string): Promise<ProjectEventRecord[]> {
@@ -570,7 +581,7 @@ export class EventDirectory {
 		source: ProjectEventSource,
 		itemId: string,
 		update: ProjectEventUpdate,
-		previous?: Pick<ProjectEventRecord, 'dateValue' | 'endDateValue'>
+		previous?: Pick<ProjectEventRecord, 'dateValue' | 'endDateValue'> & { record?: ProjectEventRecord['record'] }
 	): Promise<void> {
 		const boardId = source === 'project' ? PROJECT_BOARD_ID : COMMUNITY_BOARD_ID;
 		const columnValues: Record<string, unknown> = {
@@ -579,12 +590,18 @@ export class EventDirectory {
 			[source === 'project' ? PROJECT_COLUMNS.description : COMMUNITY_COLUMNS.description]:
 				update.description
 		};
-		if (previous?.dateValue !== update.dateValue) {
+		if (
+			previous?.dateValue !== update.dateValue ||
+			(update.startAt !== undefined && update.startAt !== (previous?.record?.startAt ?? ''))
+		) {
 			columnValues[source === 'project' ? PROJECT_COLUMNS.start : COMMUNITY_COLUMNS.date] =
 				mondayDate(update.dateValue, update.startAt);
 		}
 		if (source === 'project') {
-			if (previous?.endDateValue !== update.endDateValue) {
+			if (
+				previous?.endDateValue !== update.endDateValue ||
+				(update.endAt !== undefined && update.endAt !== (previous?.record?.endAt ?? ''))
+			) {
 				columnValues[PROJECT_COLUMNS.end] = mondayDate(update.endDateValue, update.endAt);
 			}
 			columnValues[PROJECT_COLUMNS.location] = update.location;
@@ -599,13 +616,34 @@ export class EventDirectory {
 		});
 	}
 
-	async approveCommunityEvent(itemId: string): Promise<void> {
+	// A cached proposal may have been moved, archived or resolved in Monday.
+	async isPendingProposal(itemId: string, source: ProjectEventSource): Promise<boolean> {
+		const project = source === 'project';
+		const statusColumn = project ? PROJECT_COLUMNS.status : COMMUNITY_COLUMNS.status;
+		const { items } = await this.monday.request<{
+			items: (Item & { board: { id: string }; state: string })[];
+		}>(`query CheckCommunityProposal($itemId: ID!, $columnIds: [String!]!) {
+			items(ids: [$itemId]) {
+				id state board { id } group { title }
+				column_values(ids: $columnIds) { id text }
+			}
+		}`, { itemId, columnIds: [statusColumn] });
+		const item = items.find(entry => entry.id === itemId);
+		if (!item || item.state !== 'active' || item.board.id !== (project ? PROJECT_BOARD_ID : COMMUNITY_BOARD_ID)) return false;
+		if (project && !inCommunityGroup(item)) return false;
+		const columns = values(item);
+		return columns.has(statusColumn) && ['', 'pending'].includes(text(columns, statusColumn).toLowerCase());
+	}
+
+	async approveCommunityEvent(itemId: string, source: ProjectEventSource = 'community'): Promise<void> {
 		const result = await this.monday.request<{
 			change_multiple_column_values: { id: string } | null;
 		}>(UPDATE_ITEM, {
-			boardId: COMMUNITY_BOARD_ID,
+			boardId: source === 'project' ? PROJECT_BOARD_ID : COMMUNITY_BOARD_ID,
 			itemId,
-			columnValues: JSON.stringify({ [COMMUNITY_COLUMNS.status]: { label: 'Approved' } })
+			columnValues: JSON.stringify({
+				[source === 'project' ? PROJECT_COLUMNS.status : COMMUNITY_COLUMNS.status]: { label: 'Approved' }
+			})
 		});
 		if (result.change_multiple_column_values?.id !== itemId) {
 			throw new Error('Monday did not confirm event approval.');

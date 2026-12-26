@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import {isVolunteerMember} from '$lib/auth/capabilities';
 import { loadMemberContext, requireWritableMemberView } from '$lib/server/auth/member-context';
 import { ProjectEventRepository, VolunteerRepository } from '$lib/server/db';
@@ -29,7 +30,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	const record = await projects.findById(source as ProjectEventSource, eventId);
 	if(record?.source==='project' && isVolunteerMember(context.member) && !record.openToVolunteers) error(404,'Project not found.');
 	if (!record || (record.adminOnly && !(record.source === 'project' && record.openToVolunteers))) error(404, 'This project or event is not available.');
-	if (context.capabilities.isRetailOnly && record.source === 'community') {
+	if (context.capabilities.isRetailOnly && isCommunityEvent(record)) {
 		error(403, 'This event is not included with this membership.');
 	}
 	if (!context.viewer.email) error(400, 'Your member record needs an email before you can join.');

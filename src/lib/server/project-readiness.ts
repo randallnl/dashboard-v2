@@ -17,8 +17,8 @@ export async function projectFacts(db: D1Database, admin: boolean, blog: string)
  d.event_id AS discord,d.guild_id AS guild,d.announcement_id AS announcement,
  post.status AS social, post.id AS socialId,
  (SELECT group_concat(requirement) FROM project_readiness_exclusions WHERE project_id=p.id AND p.source='project') AS skipped,
- EXISTS(SELECT 1 FROM vote_motion_archive WHERE vote_key=p.source||':'||p.id) AS archived,
- EXISTS(SELECT 1 FROM vote_submissions WHERE vote_key=p.source||':'||p.id AND response=?2) AS objected
+ EXISTS(SELECT 1 FROM vote_motion_archive WHERE vote_key='community:'||p.id) AS archived,
+ EXISTS(SELECT 1 FROM vote_submissions WHERE vote_key='community:'||p.id AND response=?2) AS objected
  FROM project_event_records p
  LEFT JOIN social_posts post ON post.id=(
  SELECT id FROM social_posts WHERE project_source=p.source AND project_id=p.id

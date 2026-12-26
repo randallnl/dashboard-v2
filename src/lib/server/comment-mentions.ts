@@ -18,11 +18,12 @@ type Mention = {
 	body: string;
 	location: string;
 	adminOnly: number;
+	communityLed?: number;
 	openToVolunteers: number;
 };
 const select = `SELECT n.comment_id AS commentId,n.member_id AS memberId,m.membership_type AS membershipType,m.email,
  c.source,c.event_id AS eventId,c.author_label AS author,p.title,substr(c.body,1,500) AS body,
- p.location,p.admin_only AS adminOnly,p.open_to_volunteers AS openToVolunteers
+ p.location,json_extract(p.record_json,'$.communityLed') AS communityLed,p.admin_only AS adminOnly,p.open_to_volunteers AS openToVolunteers
  FROM comment_mentions n JOIN project_event_comments c ON c.id=n.comment_id
  JOIN project_event_records p ON p.source=c.source AND p.id=c.event_id
  JOIN member_directory m ON m.id=n.member_id`;
@@ -70,7 +71,7 @@ export function mentionEmail(row: Mention, base: string) {
 async function visible(db: D1Database, row: Mention, assigned?: Set<string>) {
 	const member = { id: row.memberId, membershipType: row.membershipType };
 	const caps = memberCapabilities(member);
-	if (row.source === 'community' && caps.isRetailOnly) return false;
+	if ((row.source === 'community' || row.communityLed) && caps.isRetailOnly) return false;
 	return canViewProject(
 		db,
 		{

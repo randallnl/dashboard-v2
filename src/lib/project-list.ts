@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import { isCompletedProject } from './project-status';
 import type { ProjectEventRecord } from './types/domain';
 
@@ -33,7 +34,7 @@ export function projectList(
 	const search = filters.search.trim().toLowerCase();
 	let total = 0;
 	const matches = projects.filter((p) => {
-		if (filters.source && filters.source !== p.source) return false;
+		if (filters.source && filters.source !== (isCommunityEvent(p) ? 'community' : 'project')) return false;
 		if (hideCompleted && isCompletedProject(p.status)) return false;
 		total++;
 		const status = p.status.trim();

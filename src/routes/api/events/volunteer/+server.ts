@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import {isVolunteerMember} from '$lib/auth/capabilities';
 import { loadMemberContext, requireWritableMemberView } from '$lib/server/auth/member-context';
 import { ProjectEventRepository, VolunteerRepository } from '$lib/server/db';
@@ -33,7 +34,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	if (!record || (record.adminOnly && !(record.source === 'project' && record.openToVolunteers))) {
 		error(404, 'This project or event is not available.');
 	}
-	if (context.capabilities.isRetailOnly && record.source === 'community') {
+	if (context.capabilities.isRetailOnly && isCommunityEvent(record)) {
 		error(403, 'This event is not included with this membership.');
 	}
 

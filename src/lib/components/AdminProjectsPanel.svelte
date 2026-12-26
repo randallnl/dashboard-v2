@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isCommunityEvent } from '$lib/community-consent';
 	import { withEventTime } from '$lib/event-time';
 	import EventChecklist from './EventChecklist.svelte';
 	import type { Readiness } from '$lib/project-readiness';
@@ -263,14 +264,14 @@
 									onerror={() => (brokenPosters[posterKey(record)] = true)}
 								/>
 							{:else}
-								<span aria-hidden="true">{record.source === 'project' ? 'P' : 'C'}</span>
+								<span aria-hidden="true">{isCommunityEvent(record) ? 'C' : 'P'}</span>
 							{/if}
 						</div>
 						<div class="project-tile-body">
 							<div class="project-row-heading">
 								<div>
 									<span class="source-pill"
-										>{record.source === 'community' ? 'Community event' : 'Project'}</span
+										>{isCommunityEvent(record) ? 'Community event' : 'Project'}</span
 									>
 									<h3>{record.title}</h3>
 								</div>

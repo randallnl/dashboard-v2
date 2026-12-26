@@ -81,9 +81,12 @@ export class ProjectEventRepository {
 			.prepare(
 				`INSERT INTO project_event_records (
 					id, source, title, date_value, end_date_value, status, location,
-					owner, admin_only, record_json, synced_at
-				) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+					owner, admin_only, record_json, synced_at, consent_started_at
+				) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
+					CASE WHEN ?2='project' AND json_extract(?10,'$.communityLed')=1
+						AND lower(trim(?6))='pending' THEN '' END)
 				ON CONFLICT(source, id) DO UPDATE SET
+					consent_started_at = coalesce(project_event_records.consent_started_at, excluded.consent_started_at),
 					title = excluded.title,
 					date_value = excluded.date_value,
 					end_date_value = excluded.end_date_value,
@@ -173,6 +176,15 @@ export class ProjectEventRepository {
 			.all<ProjectEventRecordRow>();
 
 		return result.results.map(mapProjectEventRow);
+	}
+
+	async communityProposals(): Promise<ProjectEventRecord[]> {
+		const rows = await this.db.prepare(
+			`SELECT * FROM project_event_records p
+			 WHERE (p.source='community' OR (p.source='project' AND json_extract(p.record_json,'$.communityLed')=1))
+			   AND p.admin_only=0 AND lower(trim(p.status))='pending'`
+		).all<ProjectEventRecordRow>();
+		return rows.results.map(mapProjectEventRow);
 	}
 
 	async listPage(

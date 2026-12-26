@@ -9,7 +9,7 @@ export async function openMotions(
 ) {
 	const [motions, community, equipment, archived] = await Promise.all([
 		directory.listMotions(),
-		includeCommunity ? new ProjectEventRepository(db).list({ source: 'community' }) : [],
+		includeCommunity ? new ProjectEventRepository(db).communityProposals() : [],
 		new EquipmentRequestRepository(db).list(),
 		new VoteRepository(db).archivedKeys()
 	]);

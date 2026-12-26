@@ -185,6 +185,7 @@ export type VoteType = 'Super Majority Vote' | 'Consent Vote' | 'Simple Majority
 export type Vote = {
 	eventDate?: string;
 	eventStartAt?: string;
+	eventLocation?: string;
 	id: string;
 	type: VoteType;
 	question: string;

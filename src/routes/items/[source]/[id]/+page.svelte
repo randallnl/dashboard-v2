@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { withEventTime } from '$lib/event-time';
+	import EventScheduleFields from '$lib/components/EventScheduleFields.svelte';
+	import { eventTimeInput, withEventTime } from '$lib/event-time';
 	import { enhance } from '$app/forms';
 	import { page as currentPage } from '$app/state';
 	import DiscordEventPublisher from '$lib/components/DiscordEventPublisher.svelte';
@@ -68,8 +69,26 @@
 	let savingStatus = $state(false);
 	let statusMessage = $state('');
 	let editTitle = $state(untrack(() => recordTitle));
-	let editDate = $state(untrack(() => recordDate));
-	let editEndDate = $state(untrack(() => recordEndDate));
+	function currentSchedule() {
+		return {
+			dateValue: recordDate,
+			endDateValue: recordEndDate,
+			startTime: eventTimeInput(recordFields.startAt),
+			endTime: eventTimeInput(recordFields.endAt)
+		};
+	}
+
+	function scheduleChanges(schedule: ReturnType<typeof currentSchedule>) {
+		return {
+			...schedule,
+			startTime: schedule.startTime === eventTimeInput(recordFields.startAt)
+				? undefined : schedule.dateValue ? schedule.startTime : '',
+			endTime: schedule.endTime === eventTimeInput(recordFields.endAt)
+				? undefined : schedule.endDateValue ? schedule.endTime : ''
+		};
+	}
+
+	let editSchedule = $state(untrack(currentSchedule));
 	let editStatus = $state(untrack(() => recordStatus));
 	let editLocation = $state(untrack(() => recordLocation));
 	let editDescription = $state(
@@ -82,8 +101,7 @@
 	let editMessage = $state('');
 	let editingDetails = $state(false);
 	let editingDates = $state(false);
-	let dateStartDraft = $state(untrack(() => recordDate));
-	let dateEndDraft = $state(untrack(() => recordEndDate));
+	let dateDraft = $state(untrack(currentSchedule));
 	let savingDates = $state(false);
 	let dateMessage = $state('');
 	let pinnedUrls = $state<string[]>([]);
@@ -602,8 +620,7 @@
 					source: data.record.source,
 					eventId: data.record.id,
 					title: editTitle,
-					dateValue: editDate,
-					endDateValue: editEndDate,
+					...scheduleChanges(editSchedule),
 					status: editStatus,
 					location: editLocation,
 					description: editDescription,
@@ -625,6 +642,7 @@
 	}
 
 	function openProjectDetailsEditor() {
+		if (!editingDetails) editSchedule = currentSchedule();
 		editingDetails = true;
 		document.getElementById('workspace-overview')?.scrollIntoView({
 			behavior: 'smooth',
@@ -633,29 +651,26 @@
 	}
 
 	function toggleDateEditing() {
-		if (editingDates) {
-			dateStartDraft = recordDate;
-			dateEndDraft = recordEndDate;
-		}
+		dateDraft = currentSchedule();
 		dateMessage = '';
 		editingDates = !editingDates;
 	}
 
 	async function saveDates() {
 		const itemLabel = data.record.source === 'project' ? 'project' : 'event';
-		if (data.record.source === 'community' && !dateStartDraft) {
+		if (data.record.source === 'community' && !dateDraft.dateValue) {
 			dateMessage = 'An event date is required.';
 			return;
 		}
-		if (dateEndDraft && !dateStartDraft) {
+		if (dateDraft.endDateValue && !dateDraft.dateValue) {
 			dateMessage = 'Add a start date before setting an end date.';
 			return;
 		}
-		if (dateEndDraft && dateEndDraft < dateStartDraft) {
+		if (dateDraft.endDateValue && dateDraft.endDateValue < dateDraft.dateValue) {
 			dateMessage = 'The end date cannot be before the start date.';
 			return;
 		}
-		if (!confirmMonday(`Save ${itemLabel} dates?`)) return;
+		if (!confirmMonday(`Save ${itemLabel} dates and times?`)) return;
 		savingDates = true;
 		dateMessage = '';
 		try {
@@ -666,8 +681,7 @@
 					source: data.record.source,
 					eventId: data.record.id,
 					title: recordTitle,
-					dateValue: dateStartDraft,
-					endDateValue: dateEndDraft,
+					...scheduleChanges(dateDraft),
 					status: recordStatus,
 					location: recordLocation,
 					description: field('description'),
@@ -676,13 +690,13 @@
 			});
 			const result = (await response.json()) as { record?: UpdatedProjectRecord; message?: string };
 			if (!response.ok || !result.record) {
-				throw new Error(result.message || 'Could not save dates.');
+				throw new Error(result.message || 'Could not save the schedule.');
 			}
 			applySavedProjectRecord(result.record);
-			dateMessage = result.message || 'Dates saved in Monday.';
+			dateMessage = result.message || 'Schedule saved in Monday.';
 			editingDates = false;
 		} catch (cause) {
-			dateMessage = cause instanceof Error ? cause.message : 'Could not save dates.';
+			dateMessage = cause instanceof Error ? cause.message : 'Could not save the schedule.';
 		} finally {
 			savingDates = false;
 		}
@@ -696,10 +710,8 @@
 		recordLocation = record.location;
 		recordFields = { ...recordFields, ...record.record };
 		editTitle = record.title;
-		editDate = record.dateValue;
-		editEndDate = record.endDateValue;
-		dateStartDraft = record.dateValue;
-		dateEndDraft = record.endDateValue;
+		editSchedule = currentSchedule();
+		dateDraft = currentSchedule();
 		editStatus = record.status;
 		editLocation = record.location;
 		editDescription =
@@ -1272,7 +1284,7 @@
 							<h2>Overview</h2>
 						</div>
 						{#if data.canEdit}
-							<button type="button" onclick={() => (editingDetails = !editingDetails)}>
+							<button type="button" onclick={() => { editSchedule = currentSchedule(); editingDetails = !editingDetails; }}>
 								{editingDetails ? 'Cancel' : 'Edit project details'}
 							</button>
 						{/if}
@@ -1288,18 +1300,7 @@
 							<label
 								><span>Title</span><input bind:value={editTitle} maxlength="255" required /></label
 							>
-							<div>
-								<label
-									><span>Start date</span><input
-										bind:value={editDate}
-										type="date"
-										required={data.record.source === 'community'}
-									/></label
-								>
-								{#if data.record.source === 'project'}
-									<label><span>End date</span><input bind:value={editEndDate} type="date" /></label>
-								{/if}
-							</div>
+							<EventScheduleFields project={data.record.source === 'project'} bind:schedule={editSchedule} />
 							<div>
 								<label>
 									<span>Status</span>
@@ -1426,7 +1427,7 @@
 						<h2>At a glance</h2>
 						{#if data.canEdit}
 							<button type="button" onclick={toggleDateEditing}>
-								{editingDates ? 'Cancel dates' : 'Edit dates'}
+								{editingDates ? 'Cancel' : 'Edit dates & times'}
 							</button>
 						{/if}
 					</div>
@@ -1438,24 +1439,7 @@
 								void saveDates();
 							}}
 						>
-							<div>
-								<label>
-									<span>{data.record.source === 'project' ? 'Start date' : 'Event date'}</span>
-									<input
-										bind:value={dateStartDraft}
-										type="date"
-										required={data.record.source === 'community'}
-									/>
-								</label>
-								{#if data.record.source === 'project'}
-									<label
-										><span>End date (optional)</span><input
-											bind:value={dateEndDraft}
-											type="date"
-										/></label
-									>
-								{/if}
-							</div>
+							<EventScheduleFields project={data.record.source === 'project'} bind:schedule={dateDraft} />
 							<p class="date-editor-note">
 								{data.record.source === 'project'
 									? 'Leave both dates blank for an ongoing project without a fixed schedule.'
@@ -1463,7 +1447,7 @@
 							</p>
 							<div class="inline-editor-actions">
 								<button type="submit" disabled={savingDates}>
-									{savingDates ? 'Saving to Monday…' : 'Save dates'}
+									{savingDates ? 'Saving to Monday…' : 'Save dates & times'}
 								</button>
 								<button type="button" onclick={toggleDateEditing} disabled={savingDates}
 									>Cancel</button

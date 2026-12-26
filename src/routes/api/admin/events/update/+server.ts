@@ -52,6 +52,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		description: typeof body?.description === 'string' ? body.description.trim() : '',
 		registrationUrl: source === 'project' ? httpUrl(requestedRegistrationUrl) : ''
 	};
+	if (existing.record.communityLed && !update.status) update.status = 'Pending';
 	const hasValidStartDate = DATE.test(update.dateValue);
 	if (
 		!update.title ||
@@ -68,10 +69,15 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		error(400, 'The end date cannot be before the start date.');
 	}
 
-	const startAt = moveEventTime(update.dateValue, existing.record.startAt);
-	const endAt = moveEventTime(update.endDateValue, existing.record.endAt);
+	const startAt = moveEventTime(update.dateValue, existing.record.startAt, body?.startTime);
+	const endAt = source === 'project'
+		? moveEventTime(update.endDateValue, existing.record.endAt, body?.endTime)
+		: '';
 	if (startAt === null || endAt === null) {
-		error(400, 'The event time does not exist on that date in Eastern time. Adjust the time in Monday.');
+		error(400, 'Choose a valid Eastern time for each selected date. Some times are skipped when daylight saving begins.');
+	}
+	if (startAt && endAt && endAt < startAt) {
+		error(400, 'The end time cannot be before the start time. For overnight events, choose a later end date.');
 	}
 	update.startAt = startAt;
 	update.endAt = endAt;

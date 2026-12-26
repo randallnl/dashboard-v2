@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import { projectVolunteerTasks } from '$lib/server/volunteer-tasks';
 import {
 	CommentRepository,
@@ -79,7 +80,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 	if (!record || !(await canViewProject(db, record, layout.member, layout.capabilities))) {
 		error(404, 'Project or event not found');
 	}
-	if (layout.capabilities.isRetailOnly && record.source === 'community') {
+	if (layout.capabilities.isRetailOnly && isCommunityEvent(record)) {
 		error(403, 'This event is not included with this membership.');
 	}
 	const volunteerTasks = openProject ? await projectVolunteerTasks(db, record.id) : [];
@@ -206,7 +207,7 @@ export const load: PageServerLoad = async ({ params, parent, platform }) => {
 			: [];
 	const hidden = layout.viewerCapabilities.isAdmin
 		? new Set<string>()
-		: new Set(['organizerEmail', 'mondayUrl', 'itemId', 'creationLog']);
+		: new Set(['organizerEmail', 'additionalDetails', 'mondayUrl', 'itemId', 'creationLog']);
 	return {
 		showProjectTools,
 		submissionGroups,

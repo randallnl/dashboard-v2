@@ -31,7 +31,7 @@ export async function resolveExpiredCommunityConsentVotes(
 	now: Date = new Date()
 ) {
 	const repository = new ProjectEventRepository(env.DB);
-	const records = await repository.list({ source: 'community' });
+	const records = await repository.communityProposals();
 	const archived = await new VoteRepository(env.DB).archivedKeys();
 	const pending = records.filter(
 		(record) =>
@@ -58,6 +58,7 @@ export async function resolveExpiredCommunityConsentVotes(
 			continue;
 		}
 		try {
+			if (!(await events.isPendingProposal(record.id, record.source))) continue;
 			// An objection may have arrived while the Monday log was being read.
 			const blocked = await env.DB.prepare(
 				"SELECT 1 FROM vote_motion_archive WHERE vote_key=?1 UNION ALL SELECT 1 FROM vote_submissions WHERE vote_key=?1 AND (response=?2 OR response='') LIMIT 1"
@@ -68,7 +69,7 @@ export async function resolveExpiredCommunityConsentVotes(
 				objected++;
 				continue;
 			}
-			await events.approveCommunityEvent(record.id);
+			await events.approveCommunityEvent(record.id, record.source);
 			await repository.upsert({ ...record, status: 'Approved', syncedAt: now.toISOString() });
 			approved += 1;
 		} catch (cause) {

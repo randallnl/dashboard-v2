@@ -1,3 +1,4 @@
+import { isCommunityEvent } from '$lib/community-consent';
 import { isCompletedProject } from '$lib/project-status';
 import {newYorkDate} from '$lib/public/colab-updates';
 import { isCoLabMember, isVolunteerMember } from '$lib/auth/capabilities';
@@ -68,7 +69,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		const records = isVolunteerMember(layout.member) ? allRecords.filter(r=>r.source!=='project' || r.openToVolunteers) : allRecords;
 		upcomingProjects = upcomingAssignments(
 			records.filter(
-				(record) => !(layout.capabilities.isRetailOnly && record.source === 'community')
+				(record) => !(layout.capabilities.isRetailOnly && isCommunityEvent(record))
 			),
 			[layout.member.email, ...layout.member.otherEmails],
 			hostKeys,
@@ -78,6 +79,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 			participantKeys
 		);
 		upcomingCoLabEvents = records.filter((record) => {
+			if (isCommunityEvent(record) && layout.capabilities?.isRetailOnly) return false;
 			const haystack = [
 				record.location,
 				record.title,
@@ -86,7 +88,10 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 				.join(' ')
 				.toLocaleLowerCase('en-US');
 			return haystack.includes('colab');
-		});
+		}).map(event => ({
+			...event,
+			record: { description: event.record.description, startAt: event.record.startAt }
+		}));
 
 		if (layout.viewerCapabilities.isAdmin && !layout.isViewingAs) {
 			const reconciliation = new FinanceReconciliationRepository(db);
@@ -111,7 +116,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 						.toLocaleLowerCase('en-US')
 						.includes('high')
 				).length,
-				upcomingEvents: records.filter((record) => record.source === 'community').length,
+				upcomingEvents: records.filter((record) => isCommunityEvent(record)).length,
 				coveredShifts: shifts.filter((shift) => shift.isCovered).length,
 				outstandingReconciliations: financeTasks.filter((task) => task.status === 'outstanding')
 					.length,
