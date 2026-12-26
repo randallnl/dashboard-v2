@@ -10,17 +10,25 @@
 		readOnly = false,
 		onLoaded,
 		anchorId = ''
-	}: { source: ProjectEventSource; eventId: string; readOnly?: boolean; anchorId?: string; onLoaded?: (comments: ProjectEventComment[]) => void } =
-		$props();
+	}: {
+		source: ProjectEventSource;
+		eventId: string;
+		readOnly?: boolean;
+		anchorId?: string;
+		onLoaded?: (comments: ProjectEventComment[]) => void;
+	} = $props();
 
+	type Mention = { id: string; label: string; name?: string };
+	type Grant = { id: string; name: string };
+	let tagAccess = $state<Grant[] | undefined>();
 	let comments = $state<ProjectEventComment[]>([]);
 	let body = $state('');
 	let loading = $state(true);
 	let submitting = $state(false);
 	let message = $state('');
 	let showAllComments = $state(false);
-	let suggestions = $state<Array<{ id: string; label: string }>>([]);
-	let selectedMentions = $state<Array<{ id: string; label: string }>>([]);
+	let suggestions = $state<Mention[]>([]);
+	let selectedMentions = $state<Mention[]>([]);
 	let commentTextarea = $state<HTMLTextAreaElement>();
 	let suggestionRequest = 0;
 	let suggestionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -44,10 +52,12 @@
 			const responses = await Promise.all([fetch(`/api/events/comments?${params}`)]);
 			const commentResult = (await responses[0].json()) as {
 				comments?: ProjectEventComment[];
+				tagAccess?: Grant[];
 				message?: string;
 			};
 			if (!responses[0].ok) throw new Error(commentResult.message || 'Could not load comments.');
 			comments = commentResult.comments ?? [];
+			tagAccess = commentResult.tagAccess;
 			onLoaded?.(comments);
 		} catch (cause) {
 			message = cause instanceof Error ? cause.message : 'Could not load comments.';
@@ -56,8 +66,28 @@
 		}
 	}
 
+	async function revoke(member: Grant) {
+		if (
+			!confirm(
+				'Remove comment tag access for ' +
+					member.name +
+					'? Other project roles and Monday owner access will still apply.'
+			)
+		)
+			return;
+		const params = new SvelteURLSearchParams({ projectId: eventId, memberId: member.id });
+		try {
+			const result = await fetch('/api/projects/tag-access?' + params, { method: 'DELETE' });
+			if (!result.ok) throw new Error();
+			tagAccess = tagAccess?.filter((m) => m.id !== member.id);
+			message = 'Comment tag access removed.';
+		} catch {
+			message = 'Could not remove access. Please try again.';
+		}
+	}
+
 	async function submit() {
-		if (!body.trim()) return;
+		if (!body.trim() || submitting) return;
 		submitting = true;
 		message = '';
 		try {
@@ -73,6 +103,7 @@
 			});
 			const result = (await response.json()) as {
 				comment?: ProjectEventComment;
+				skipped?: number;
 				message?: string;
 			};
 			if (!response.ok || !result.comment) {
@@ -83,7 +114,10 @@
 			body = '';
 			selectedMentions = [];
 			suggestions = [];
-			message = 'Comment posted.';
+			message = result.skipped
+				? 'Comment posted. Some tagged members could not be notified because they do not have access.'
+				: 'Comment posted.';
+			if (tagAccess) await load();
 		} catch (cause) {
 			message = cause instanceof Error ? cause.message : 'Could not post comment.';
 		} finally {
@@ -106,16 +140,18 @@
 		}
 		if (suggestionTimer) clearTimeout(suggestionTimer);
 		suggestionTimer = setTimeout(async () => {
-			const response = await fetch(`/api/members/mentions?q=${encodeURIComponent(query)}`);
+			const response = await fetch(
+				`/api/members/mentions?q=${encodeURIComponent(query)}&projectTag=${tagAccess ? 1 : 0}`
+			);
 			if (!response.ok || requestId !== suggestionRequest) return;
 			const result = (await response.json()) as {
-				members?: Array<{ id: string; label: string }>;
+				members?: Mention[];
 			};
 			suggestions = result.members ?? [];
 		}, 180);
 	}
 
-	async function selectMention(member: { id: string; label: string }) {
+	async function selectMention(member: Mention) {
 		const caret = commentTextarea?.selectionStart ?? body.length;
 		const before = body.slice(0, caret);
 		const match = before.match(/(?:^|\s)@([\p{L}\p{N}.' -]{1,40})$/u);
@@ -134,8 +170,25 @@
 		commentTextarea?.setSelectionRange(nextCaret, nextCaret);
 	}
 
+	async function revealMention() {
+		const id = window.location.hash.slice(1);
+		if (!anchorId || !id.startsWith('comment-') || !comments.some((c) => 'comment-' + c.id === id))
+			return;
+		showAllComments = true;
+		await tick();
+		const target = document.getElementById(id);
+		if (!target) return;
+		target.scrollIntoView({ block: 'center' });
+		if (!readOnly)
+			await fetch('/api/notifications/read', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ key: 'mention:' + id.slice(8) })
+			}).catch(() => {});
+	}
 	onMount(() => {
-		void load();
+		void load().then(revealMention);
+		window.addEventListener('hashchange', revealMention);
 		const refreshComments = (event: Event) => {
 			const detail = event instanceof CustomEvent ? event.detail : null;
 			if (
@@ -148,7 +201,10 @@
 			void load();
 		};
 		window.addEventListener('project-comments-changed', refreshComments);
-		return () => window.removeEventListener('project-comments-changed', refreshComments);
+		return () => {
+			window.removeEventListener('hashchange', revealMention);
+			window.removeEventListener('project-comments-changed', refreshComments);
+		};
 	});
 </script>
 
@@ -161,7 +217,7 @@
 	{:else if comments.length}
 		<ul>
 			{#each visibleComments as comment (comment.id)}
-				<li>
+				<li id={anchorId ? 'comment-' + comment.id : undefined}>
 					<div>
 						<strong>{comment.authorLabel}</strong>
 						<time datetime={comment.createdAt}>{dateLabel(comment.createdAt)}</time>
@@ -188,6 +244,20 @@
 		<p>No comments yet.</p>
 	{/if}
 
+	{#if tagAccess?.length}
+		<details class="tag-access">
+			<summary>Comment tag access ({tagAccess.length})</summary>
+			{#each tagAccess as member (member.id)}
+				<div>
+					<span>{member.name}</span><button
+						type="button"
+						class="text-button"
+						onclick={() => revoke(member)}>Remove access</button
+					>
+				</div>
+			{/each}
+		</details>
+	{/if}
 	{#if !readOnly}
 		<form
 			onsubmit={(event) => {
@@ -197,10 +267,16 @@
 		>
 			<label class="inline-mention-composer">
 				<span>Add a comment</span>
+				{#if tagAccess}<small
+						>Members you @mention get project access, a dashboard notification and an email preview.</small
+					>{/if}
 				<textarea
 					bind:this={commentTextarea}
 					bind:value={body}
-					oninput={updateSuggestions}
+					oninput={() => {
+						body = commentTextarea?.value ?? '';
+						updateSuggestions();
+					}}
 					onkeyup={updateSuggestions}
 					maxlength="2000"
 					rows="3"
@@ -222,12 +298,27 @@
 								aria-selected="false"
 								onclick={() => selectMention(member)}
 							>
-								@{member.label}
+								@{member.name || member.label}
 							</button>
 						{/each}
 					</div>
 				{/if}
 			</label>
+			{#if tagAccess && selectedMentions.length}
+				<div class="pending-tags">
+					{#each selectedMentions as member (member.id)}
+						<button
+							type="button"
+							class="text-button"
+							disabled={submitting}
+							aria-label={'Remove tag for ' + (member.name || member.label)}
+							onclick={() =>
+								(selectedMentions = selectedMentions.filter((m) => m.id !== member.id))}
+							>{member.name || member.label} ×</button
+						>
+					{/each}
+				</div>
+			{/if}
 			<button type="submit" disabled={submitting || !body.trim()}>
 				{submitting ? 'Posting…' : 'Post comment'}
 			</button>
@@ -235,3 +326,42 @@
 	{/if}
 	{#if message}<p role="status" class="calendar-message">{message}</p>{/if}
 </section>
+
+<style>
+	.item-comments li:target {
+		outline: 2px solid #b68324;
+		outline-offset: 2px;
+		border-radius: 0.6rem;
+		background: #fff8e3;
+		scroll-margin-top: 7rem;
+	}
+	.pending-tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+	}
+	.pending-tags button {
+		border: 1px solid #abcdba;
+		border-radius: 1rem;
+		background: #eef7ee;
+		color: #194639;
+		font-size: 0.8rem;
+		padding: 0.3rem 0.6rem;
+	}
+	.tag-access {
+		font-size: 0.86rem;
+		color: #194639;
+		margin: 0.8rem 0;
+	}
+	.tag-access summary {
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.tag-access div {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		justify-content: space-between;
+		padding: 0.45rem 0;
+	}
+</style>

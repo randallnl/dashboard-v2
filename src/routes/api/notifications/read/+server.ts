@@ -1,3 +1,4 @@
+import { mentionNotices } from '$lib/server/comment-mentions';
 import { loadMemberContext, requireWritableMemberView } from '$lib/server/auth/member-context';
 import { NotificationRepository } from '$lib/server/db';
 import { error, json } from '@sveltejs/kit';
@@ -13,11 +14,12 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 		month: '2-digit',
 		day: '2-digit'
 	}).format(new Date());
-	const [readKeys, events] = await Promise.all([
+	const [readKeys, events, mentions] = await Promise.all([
 		repository.listReadKeys(context.member.id),
 		context.capabilities.isAdmin && !context.isViewingAs
 			? repository.listEventCleanup(today, env.SHOPIFY_EVENTS_BLOG_HANDLE || 'upcoming-events')
-			: []
+			: [],
+		context.isViewingAs ? [] : mentionNotices(env.DB, context.member.id)
 	]);
 	const cleanup = events.flatMap((event) => {
 		const notices = [];
@@ -42,7 +44,10 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 			});
 		return notices;
 	});
-	return json({ readKeys, cleanup }, { headers: { 'cache-control': 'private, no-store' } });
+	return json(
+		{ readKeys, cleanup, mentions },
+		{ headers: { 'cache-control': 'private, no-store' } }
+	);
 };
 
 export const POST: RequestHandler = async ({ request, locals, platform }) => {
@@ -55,7 +60,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			? [body.key.trim()]
 			: [];
 	const validKey =
-		/^(?:vote(?::(?:community|equipment))?|shift|project|community|opportunity|cleanup-links|cleanup-blog):[\w-]+$/u;
+		/^(?:vote(?::(?:community|equipment))?|shift|project|community|opportunity|mention|cleanup-links|cleanup-blog):[\w-]+$/u;
 	if (keys.length === 0 || keys.length > 25 || keys.some((key) => !validKey.test(key))) {
 		error(400, 'A valid notification is required.');
 	}

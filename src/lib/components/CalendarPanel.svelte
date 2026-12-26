@@ -704,7 +704,7 @@
 				{/if}
 				{#if signupMessage}<p role="status" class="calendar-message">{signupMessage}</p>{/if}
 				{#if selected.source !== 'shift' && !selected.isDeadline}
-					<ItemComments source={selected.source} eventId={selected.id} {readOnly} />
+					{#key selected.source + selected.id}<ItemComments source={selected.source} eventId={selected.id} {readOnly} />{/key}
 				{/if}
 			</div>
 		</div>

@@ -32,7 +32,16 @@ export const GET: RequestHandler = async ({ request, locals, platform, url }) =>
 	}
 	const options = members
 		.filter((member) => includeSelf || member.id !== context.member.id)
-		.map((member) => ({ id: member.id, label: coveredByLabel(member.preferredName) }))
+		.map((member) => ({
+			id: member.id,
+			label: coveredByLabel(member.preferredName),
+			name:
+				context.viewerCapabilities.canManageProjects &&
+				!context.isViewingAs &&
+				url.searchParams.get('projectTag') === '1'
+					? member.preferredName
+					: undefined
+		}))
 		.slice(0, 10);
 	if (request.headers.has('hx-request')) {
 		return new Response(

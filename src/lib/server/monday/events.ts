@@ -78,7 +78,13 @@ type FileValue = {
 		file_extension?: string | null;
 	} | null;
 };
-type Column = { id: string; text: string | null; value: string | null; files?: FileValue[] };
+type Column = {
+	persons_and_teams?: { id: string; kind: string }[] | null;
+	id: string;
+	text: string | null;
+	value: string | null;
+	files?: FileValue[];
+};
 export type MondayItemUpdate = {
 	id: string;
 	textBody: string;
@@ -140,6 +146,7 @@ const INITIAL = `
 					}
 					column_values(ids: $columnIds) {
 						id text value
+						... on PeopleValue { persons_and_teams { id kind } }
 						... on FileValue {
 							files {
 								... on FileAssetValue {
@@ -191,6 +198,7 @@ const NEXT = `
 				}
 				column_values(ids: $columnIds) {
 					id text value
+					... on PeopleValue { persons_and_teams { id kind } }
 					... on FileValue {
 						files {
 							... on FileAssetValue {
@@ -385,6 +393,9 @@ export function mapProjectEvent(item: Item, syncedAt: string): ProjectEventRecor
 		owner: text(columns, PROJECT_COLUMNS.owner),
 		adminOnly: !visibleToMembers,
 		record: {
+			_ownerIds: (columns.get(PROJECT_COLUMNS.owner)?.persons_and_teams ?? [])
+				.filter((entry) => entry.kind === 'person')
+				.map((entry) => String(entry.id)),
 			strategicGoal: text(columns, PROJECT_COLUMNS.strategicGoal),
 			category: text(columns, PROJECT_COLUMNS.category),
 			priority: text(columns, PROJECT_COLUMNS.priority),

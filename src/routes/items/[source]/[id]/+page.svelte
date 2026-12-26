@@ -1978,6 +1978,7 @@
 			</div>
 
 			<section class="workspace-panel">
+				{#key data.record.source + data.record.id}
 				<ItemComments
 					onLoaded={(comments) => recentComments = comments.slice(-5).reverse()}
 					source={data.record.source}
@@ -1985,6 +1986,7 @@
 					readOnly={data.readOnly}
 					anchorId="workspace-comments"
 				/>
+				{/key}
 			</section>
 		</div>
 

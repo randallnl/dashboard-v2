@@ -118,11 +118,13 @@
 									><b
 										>{project.source === 'community'
 											? 'Community event'
-											: project.hosting === null
-												? 'At CoLab'
-												: project.hosting
-													? 'Host'
-													: 'Volunteer'}</b
+											: project.hosting === -1
+												? 'Tagged'
+												: project.hosting === null
+													? 'At CoLab'
+													: project.hosting
+														? 'Host'
+														: 'Volunteer'}</b
 									>{project.status}</span
 								>
 								<strong>{project.title} →</strong>

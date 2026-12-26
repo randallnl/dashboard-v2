@@ -1,14 +1,18 @@
 import { isCoLabMember, isVolunteerMember } from '$lib/auth/capabilities';
 import type { Member, MemberCapabilities, ProjectEventRecord } from '$lib/types/domain';
 
-// Hosts also appear as attendees. Only an explicit volunteer role or host assignment
-// establishes access to a closed project. Never match a community event by ID alone.
+// Prefer host and volunteer labels when someone also has tag access.
+// Tags only grant project visibility, never a volunteer assignment.
 const assignments = `
  SELECT event_id, 1 AS hosting FROM project_event_hosts
  WHERE source='project' AND member_id=?1
  UNION ALL
  SELECT event_id, 0 AS hosting FROM event_volunteer_signups
- WHERE source='project' AND member_id=?1 AND status='Signed up'`;
+ WHERE source='project' AND member_id=?1 AND status='Signed up'
+ UNION ALL
+ SELECT project_id AS event_id, -1 AS hosting FROM project_tag_access WHERE member_id=?1
+ UNION ALL
+ SELECT project_id AS event_id, -1 AS hosting FROM project_owner_access WHERE member_id=?1`;
 
 type AssignedProject = Pick<
 	ProjectEventRecord,
@@ -37,17 +41,24 @@ export async function memberProjects(
 	return rows.results;
 }
 
+export async function assignedProjectIds(db: D1Database, memberId: string) {
+	const rows = await db.prepare(assignments).bind(memberId).all<{ event_id: string }>();
+	return new Set(rows.results.map((r) => r.event_id));
+}
+
 export async function canViewProject(
 	db: D1Database,
 	record: Pick<ProjectEventRecord, 'id' | 'source' | 'adminOnly' | 'openToVolunteers' | 'location'>,
 	member: Pick<Member, 'id' | 'membershipType'>,
-	capabilities: Pick<MemberCapabilities, 'isAdmin' | 'canManageProjects'>
+	capabilities: Pick<MemberCapabilities, 'isAdmin' | 'canManageProjects'>,
+	assignedIds?: ReadonlySet<string>
 ) {
 	if (record.source !== 'project') return !record.adminOnly || capabilities.isAdmin;
 	if (capabilities.canManageProjects || capabilities.isAdmin || record.openToVolunteers)
 		return true;
 	if (isCoLabMember(member) && record.location.trim().toLowerCase() === 'colab') return true;
 	if (!record.adminOnly && !isVolunteerMember(member)) return true;
+	if (assignedIds) return assignedIds.has(record.id);
 	const assigned = await db
 		.prepare(`SELECT 1 FROM (${assignments}) WHERE event_id=?2 LIMIT 1`)
 		.bind(member.id, record.id)

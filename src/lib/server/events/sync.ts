@@ -1,3 +1,4 @@
+import { syncOwnerAccess } from './owners';
 import { CommentRepository, ProjectEventRepository } from '$lib/server/db';
 import { MondayClient, mondayToken } from '$lib/server/monday/client';
 import { EventDirectory, type MondayItemUpdate } from '$lib/server/monday/events';
@@ -54,9 +55,7 @@ export async function syncEvents(
 	let commentCount = 0;
 	for (const event of events) {
 		try {
-			const previous = store.findById
-				? await store.findById(event.source, event.id)
-				: null;
+			const previous = store.findById ? await store.findById(event.source, event.id) : null;
 			const sourceRecord = event.record ?? {};
 			const updates = updatesFrom(sourceRecord);
 			const record = { ...sourceRecord };
@@ -65,6 +64,7 @@ export async function syncEvents(
 				record.posterUrl = previous.record.posterUrl;
 			}
 			delete record._mondayUpdates;
+			delete record._ownerIds;
 			await store.upsert({ ...event, record });
 			if (comments) {
 				for (const update of updates) {
@@ -126,25 +126,22 @@ function publishedPostSync(env: ProjectSyncEnv): AfterSync | undefined {
 	};
 }
 
-export async function syncEventsFromMonday(env: ProjectSyncEnv) {
-	const token = await mondayToken(env.MONDAY_API_TOKEN);
-	const repository = new ProjectEventRepository(env.DB);
+async function syncBoard(env: ProjectSyncEnv, projectsOnly: boolean) {
+	const monday = new MondayClient(await mondayToken(env.MONDAY_API_TOKEN));
+	const directory = new EventDirectory(monday);
+	const events = projectsOnly ? await directory.listProjects() : await directory.list();
+	await syncOwnerAccess(env.DB, monday, events);
 	return syncEvents(
-		new EventDirectory(new MondayClient(token)),
-		repository,
+		{ list: async () => events },
+		new ProjectEventRepository(env.DB),
 		new CommentRepository(env.DB),
 		publishedPostSync(env)
 	);
 }
 
-export async function syncProjectEventsFromMonday(env: ProjectSyncEnv) {
-	const token = await mondayToken(env.MONDAY_API_TOKEN);
-	const directory = new EventDirectory(new MondayClient(token));
-	const repository = new ProjectEventRepository(env.DB);
-	return syncEvents(
-		{ list: () => directory.listProjects() },
-		repository,
-		new CommentRepository(env.DB),
-		publishedPostSync(env)
-	);
+export function syncEventsFromMonday(env: ProjectSyncEnv) {
+	return syncBoard(env, false);
+}
+export function syncProjectEventsFromMonday(env: ProjectSyncEnv) {
+	return syncBoard(env, true);
 }

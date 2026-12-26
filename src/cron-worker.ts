@@ -1,3 +1,4 @@
+import { deliverMentions } from '$lib/server/comment-mentions';
 import { notifyCommunityMembers } from '$lib/server/votes/community-notices';
 import { syncEquipmentRequestsFromMonday } from '$lib/server/equipment/sync';
 import { notifyNewVotes } from '$lib/server/discord/vote-notifier';
@@ -180,6 +181,7 @@ export async function runScheduledShiftSync(
 
 export default {
 	async scheduled(controller, env, ctx): Promise<void> {
+		ctx.waitUntil(deliverMentions(env));
 		ctx.waitUntil(runScheduledShiftSync(env, controller.scheduledTime, controller.cron));
 	}
 } satisfies ExportedHandler<CronEnv>;

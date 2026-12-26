@@ -49,6 +49,8 @@ export class CommentRepository {
 	}
 
 	async create(input: {
+		grantMemberIds?: string[];
+		notifyMemberIds?: string[];
 		id: string;
 		source: ProjectEventSource;
 		eventId: string;
@@ -58,7 +60,7 @@ export class CommentRepository {
 		mentionLabels: string[];
 		createdAt: string;
 	}): Promise<ProjectEventComment> {
-		await this.db
+		const insert = this.db
 			.prepare(
 				`INSERT INTO project_event_comments (
 					id, source, event_id, member_id, author_label, body, mentions_json, created_at
@@ -73,8 +75,29 @@ export class CommentRepository {
 				input.body,
 				JSON.stringify(input.mentionLabels),
 				input.createdAt
-			)
-			.run();
+			);
+		const statements = [insert];
+		if (input.notifyMemberIds?.length)
+			statements.push(
+				this.db
+					.prepare(
+						`INSERT OR IGNORE INTO comment_mentions(comment_id,member_id)
+ SELECT ?1,value FROM json_each(?2) WHERE value<>?3`
+					)
+					.bind(input.id, JSON.stringify(input.notifyMemberIds), input.memberId)
+			);
+		if (input.source === 'project' && input.grantMemberIds?.length) {
+			statements.push(
+				this.db
+					.prepare(
+						`INSERT OR IGNORE INTO project_tag_access(project_id,member_id,granted_by)
+ SELECT ?1,value,?2 FROM json_each(?3)`
+					)
+					.bind(input.eventId, input.memberId, JSON.stringify(input.grantMemberIds))
+			);
+		}
+		if (statements.length > 1) await this.db.batch(statements);
+		else await insert.run();
 		return {
 			id: input.id,
 			source: input.source,

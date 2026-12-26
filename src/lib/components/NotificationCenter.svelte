@@ -6,7 +6,7 @@
 	type EligibleVote = Vote & { hasVoted: boolean };
 	type Notice = {
 		id: string;
-		kind: 'vote' | 'shift' | 'project';
+		kind: 'vote' | 'shift' | 'project' | 'mention';
 		title: string;
 		detail: string;
 		href: string;
@@ -27,6 +27,7 @@
 
 	let open = $state(false);
 	let pendingVotes = $state<EligibleVote[]>([]);
+	let mentions = $state<Notice[]>([]);
 	let cleanup = $state<Notice[]>([]);
 	let votesLoading = $state(false);
 	let readsLoading = $state(true);
@@ -37,7 +38,7 @@
 	let notificationCenter: HTMLDivElement;
 
 	const notices = $derived.by(() => {
-		const items: Notice[] = [...cleanup];
+		const items: Notice[] = [...mentions.filter((m) => !readKeys.has(m.id)), ...cleanup];
 		for (const vote of pendingVotes) {
 			items.push({
 				id: `vote:${vote.id}`,
@@ -79,7 +80,7 @@
 				action: assignment.roles.includes('Host') ? 'Manage' : 'View'
 			});
 		}
-		return items;
+		return [...items, ...mentions.filter((m) => readKeys.has(m.id))];
 	});
 	const unreadCount = $derived(notices.filter((notice) => !readKeys.has(notice.id)).length);
 
@@ -110,10 +111,15 @@
 	async function loadReadKeys() {
 		try {
 			const response = await fetch('/api/notifications/read');
-			const result = (await response.json()) as { readKeys?: string[]; cleanup?: Notice[] };
+			const result = (await response.json()) as {
+				readKeys?: string[];
+				cleanup?: Notice[];
+				mentions?: Notice[];
+			};
 			if (response.ok) {
 				readKeys = new Set(result.readKeys ?? []);
 				cleanup = result.cleanup ?? [];
+				mentions = result.mentions ?? [];
 			}
 		} finally {
 			readsLoading = false;
@@ -175,7 +181,16 @@
 	onMount(() => {
 		void Promise.all([loadVotes(), loadReadKeys()]);
 		window.addEventListener('motion-archived', loadVotes);
-		return () => window.removeEventListener('motion-archived', loadVotes);
+		const refresh = () => {
+			if (!document.hidden) void loadReadKeys();
+		};
+		window.addEventListener('focus', refresh);
+		const timer = window.setInterval(refresh, 120000);
+		return () => {
+			window.clearInterval(timer);
+			window.removeEventListener('focus', refresh);
+			window.removeEventListener('motion-archived', loadVotes);
+		};
 	});
 </script>
 
