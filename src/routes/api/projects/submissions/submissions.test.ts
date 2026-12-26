@@ -304,3 +304,27 @@ describe('project submission review', () => {
 		);
 	});
 });
+
+it('shows only aggregate counts of linked, unreviewed submissions to admins', async () => {
+	const { all, event, monday } = setup(true, false, 'attention=1');
+	all
+		.mockResolvedValueOnce({ results: [{ group_id: 'zine', project_id: '42' }] })
+		.mockResolvedValueOnce({ results: [{ item_id: '13' }] });
+	const items = [
+		item,
+		{ ...item, id: '13' },
+		{ ...item, id: '14', column_values: [{ id: 'status', text: 'Accepted' }] }
+	];
+	monday.mockResolvedValueOnce({ boards: [{ groups: [{ items_page: { cursor: null, items } }] }] });
+	expect(await (await GET(event())).json()).toEqual({
+		counts: [{ projectId: '42', group: 'zine', count: 1 }],
+		partial: false
+	});
+});
+
+it('does not expose other projects’ review counts to assigned reviewers', async () => {
+	const { all, event, monday } = setup(false, false, 'attention=1');
+	all.mockResolvedValueOnce({ results: [{ id: 'zine' }] });
+	await expect(GET(event())).rejects.toMatchObject({ status: 403 });
+	expect(monday).not.toHaveBeenCalled();
+});

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { readiness, projectKey } from '$lib/project-readiness';
+	import ProjectAttention from '$lib/components/ProjectAttention.svelte';
+	import PublishingDashboard from '$lib/components/PublishingDashboard.svelte';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { isCompletedProject } from '$lib/project-status';
@@ -14,6 +17,14 @@
 	let { data }: { data: PageData } = $props();
 	const projectCreationFormUrl =
 		'https://forms.monday.com/forms/149614b6ad962b636bea5cb12b764e54?r=use1';
+	const rows = $derived(
+		data.projects.flatMap((p) => {
+			const info = data.facts[projectKey(p)];
+			return info ? [readiness(p, info, data.today, data.store, data.now)] : [];
+		})
+	);
+	const byKey = $derived(new Map(rows.map((r) => [projectKey(r.p), r])));
+	let attention = $state<ProjectAttention>();
 	let showCompleted = $state(false);
 	const assigned = $derived(
 		data.assignments.filter((project) => showCompleted || !isCompletedProject(project.status))
@@ -26,9 +37,24 @@
 	const openReviews = $derived(
 		data.canViewSubmissions && page.url.searchParams.get('tab') === 'submissions'
 	);
-	let activeTab = $state<'projects' | 'calendar' | 'submissions'>(
-		untrack(() => (openReviews ? 'submissions' : 'projects'))
+	let activeTab = $state<'projects' | 'calendar' | 'submissions' | 'publishing'>(
+		untrack(() =>
+			openReviews
+				? 'submissions'
+				: page.url.searchParams.get('tab') === 'publishing'
+					? 'publishing'
+					: 'projects'
+		)
 	);
+	export const snapshot = {
+		capture: () => ({ activeTab, showCompleted }),
+		restore: (state: { activeTab: typeof activeTab; showCompleted: boolean }) => {
+			if (state.activeTab === 'submissions' && !data.canViewSubmissions) return;
+			activeTab = state.activeTab;
+			submissionsOpened = activeTab === 'submissions';
+			showCompleted = state.showCompleted;
+		}
+	};
 	let submissionsOpened = $state(untrack(() => openReviews));
 </script>
 
@@ -155,6 +181,15 @@
 								class:active={activeTab === 'calendar'}
 								onclick={() => (activeTab = 'calendar')}>Calendar</button
 							>
+							<button
+								type="button"
+								id="publishing-tab"
+								role="tab"
+								aria-controls="publishing-panel"
+								aria-selected={activeTab === 'publishing'}
+								class:active={activeTab === 'publishing'}
+								onclick={() => (activeTab = 'publishing')}>Publishing</button
+							>
 							{#if data.canViewSubmissions}<button
 									id="submissions-tab"
 									type="button"
@@ -181,6 +216,7 @@
 					>
 						{#if submissionsOpened && data.canViewSubmissions}<SubmissionReview
 								readOnly={!data.canManageSubmissions}
+								onReviewChange={() => void attention?.reviews()}
 								projects={data.projects.filter((item) => item.source === 'project')}
 								initialGroup={page.url.searchParams.get('group') ?? ''}
 								initialProject={data.canManageSubmissions
@@ -194,7 +230,11 @@
 						aria-labelledby="projects-tab"
 						hidden={activeTab !== 'projects'}
 					>
-						<AdminProjectsPanel showStatusSummary hideCompleted={!showCompleted} />
+						<AdminProjectsPanel
+							readiness={byKey}
+							showStatusSummary
+							hideCompleted={!showCompleted}
+						/>
 					</div>
 					<div
 						id="project-calendar-panel"
@@ -204,15 +244,43 @@
 					>
 						<ProjectGantt projects={calendarProjects} />
 					</div>
+					<div
+						id="publishing-panel"
+						role="tabpanel"
+						aria-labelledby="publishing-tab"
+						hidden={activeTab !== 'publishing'}
+					>
+						{#if activeTab === 'publishing'}<PublishingDashboard {rows} {showCompleted} />{/if}
+					</div>
 				</div>
 
-				<ProjectRail kind="priority" projects={data.highPriorityProjects} />
+				<div class="right-rail">
+					<ProjectAttention
+						bind:this={attention}
+						{rows}
+						admin={data.canManageSubmissions}
+					/><ProjectRail kind="priority" projects={data.highPriorityProjects} />
+				</div>
 			</div>
 		{/if}
 	</main>
 </div>
 
 <style>
+	.right-rail {
+		display: grid;
+		gap: 1rem;
+		min-width: 0;
+		align-self: start;
+	}
+	.right-rail :global(.project-rail) {
+		position: static;
+	}
+	.projects-view-tabs {
+		flex-wrap: wrap;
+		max-width: 100%;
+	}
+
 	.projects-main.member-projects {
 		width: min(var(--workspace-center), var(--workspace-width));
 		padding-top: clamp(1.5rem, 3vw, 2.5rem);

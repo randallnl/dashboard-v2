@@ -14,11 +14,13 @@
 	type LinkedGroup = SubmissionGroup & { projectId: string };
 	let {
 		readOnly = false,
+		onReviewChange,
 		projects,
 		initialGroup,
 		initialProject
 	}: {
 		readOnly?: boolean;
+		onReviewChange?: () => void;
 		projects: { id: string; title: string; dateValue: string }[];
 		initialGroup: string;
 		initialProject: string;
@@ -70,6 +72,7 @@
 			);
 			currentGroup.projectId = result.projectId;
 			projectId = result.projectId;
+			onReviewChange?.();
 			linkMessage = next ? 'Project linked.' : 'Project unlinked.';
 		} catch (cause) {
 			linkError = cause instanceof Error ? cause.message : 'Could not save the project link.';
@@ -223,6 +226,7 @@
 			if (kind === 'note') drafts[selected] = '';
 			else choice = undefined;
 			updateStatus(result.status);
+			onReviewChange?.();
 			feedback = kind === 'note' ? 'Review note saved.' : 'Decision confirmed by Monday.';
 		} catch (cause) {
 			fail(cause);

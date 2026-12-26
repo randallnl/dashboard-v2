@@ -53,6 +53,34 @@ function handleFailure(cause: unknown): never {
 export const GET: RequestHandler = async (event) => {
 	const { allowed, db, directory, group, id } = await access(event);
 	try {
+		if (event.url.searchParams.get('attention') === '1') {
+			if (allowed) error(403, 'Administrator access required.');
+			const links = await db
+				.prepare('SELECT group_id,project_id FROM submission_project_links')
+				.all<{ group_id: string; project_id: string }>();
+			const reviewed = await db
+				.prepare('SELECT DISTINCT item_id FROM submission_reviews')
+				.all<{ item_id: string }>();
+			const seen = new Set(reviewed.results.map((r) => r.item_id));
+			const counts = [];
+			let partial = false;
+			for (const link of links.results) {
+				try {
+					const items = await directory.list(link.group_id);
+					const count = items.filter(
+						(item) =>
+							!seen.has(item.id) &&
+							/^(pending|new|unassigned|submitted|not reviewed|awaiting review|to review)?$/i.test(
+								item.status
+							)
+					).length;
+					if (count) counts.push({ group: link.group_id, projectId: link.project_id, count });
+				} catch {
+					partial = true;
+				}
+			}
+			return reply({ counts, partial });
+		}
 		if (!group) {
 			if (allowed) return reply({ groups: allowed, decisions: [] });
 			const [board, links] = await Promise.all([

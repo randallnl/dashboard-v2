@@ -1,4 +1,6 @@
 <script lang="ts">
+	import EventChecklist from './EventChecklist.svelte';
+	import type { Readiness } from '$lib/project-readiness';
 	import ContentState from '$lib/components/ContentState.svelte';
 	import DataFreshness from '$lib/components/DataFreshness.svelte';
 	import type { ProjectEventRecord } from '$lib/types/domain';
@@ -16,10 +18,16 @@
 	};
 
 	let {
+		readiness,
 		isAdmin = false,
 		showStatusSummary = false,
 		hideCompleted = false
-	}: { isAdmin?: boolean; showStatusSummary?: boolean; hideCompleted?: boolean } = $props();
+	}: {
+		readiness: Map<string, Readiness>;
+		isAdmin?: boolean;
+		showStatusSummary?: boolean;
+		hideCompleted?: boolean;
+	} = $props();
 	let records = $state<ProjectEventRecord[]>([]);
 	let statuses = $state<string[]>([]);
 	let statusCounts = $state<{ status: string; total: number }[]>([]);
@@ -288,6 +296,7 @@
 		<p class="result-count">{total} matching record{total === 1 ? '' : 's'}</p>
 		<div class="admin-project-grid">
 			{#each records as record (`${record.source}:${record.id}`)}
+				{@const row = readiness.get(posterKey(record))}
 				<article class="project-tile">
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 					<a class="project-tile-link" href={`/items/${record.source}/${record.id}`}>
@@ -345,6 +354,8 @@
 							>
 						</div>
 					</a>
+
+					{#if row?.event}<EventChecklist {row} />{/if}
 				</article>
 			{/each}
 		</div>

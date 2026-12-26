@@ -1,5 +1,9 @@
 import { requireProjectManager } from '$lib/server/auth/member-context';
-import { ProjectEventRepository, SocialAssetLibraryRepository } from '$lib/server/db';
+import {
+	ProjectEventRepository,
+	SocialAssetLibraryRepository,
+	SocialPostRepository
+} from '$lib/server/db';
 import { socialDraftFromProject } from '$lib/social/project-draft';
 import type { ProjectEventSource } from '$lib/types/domain';
 import { error } from '@sveltejs/kit';
@@ -64,9 +68,11 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		starter = { ...socialDraftFromProject(record), project: project! };
 	}
 
-	const [projectItems, libraryAssets] = await Promise.all([
+	const postId = url.searchParams.get('post');
+	const [projectItems, libraryAssets, initialPost] = await Promise.all([
 		repository.listPage({ source: 'project', includeAdminOnly: true, sort: 'upcoming' }, 1, 50),
-		new SocialAssetLibraryRepository(platform!.env.DB).list()
+		new SocialAssetLibraryRepository(platform!.env.DB).list(),
+		postId && !starter ? new SocialPostRepository(platform!.env.DB).find(postId) : null
 	]);
 
 	return {
@@ -75,6 +81,7 @@ export const load: PageServerLoad = async ({ parent, platform, url }) => {
 		viewerCapabilities: layout.viewerCapabilities,
 		isViewingAs: layout.isViewingAs,
 		starter,
+		initialPost,
 		projectItems: projectItems.records.map((record) => ({
 			id: record.id,
 			title: record.title,

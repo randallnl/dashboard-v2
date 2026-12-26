@@ -21,7 +21,7 @@
 					cardLabel: 'Ongoing'
 				}
 			: {
-					eyebrow: 'Needs attention',
+					eyebrow: 'Project priorities',
 					title: 'High priority',
 					description: 'Projects that need focused attention.',
 					empty: 'No projects are currently marked high priority.',

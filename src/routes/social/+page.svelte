@@ -524,6 +524,9 @@
 			if (!response.ok || !result.posts)
 				throw new Error(result.message || 'Could not load social content.');
 			posts = result.posts;
+			if (data.initialPost && !posts.some((entry) => entry.id === data.initialPost?.id)) {
+				posts = [data.initialPost, ...posts];
+			}
 		} catch (cause) {
 			loadError = cause instanceof Error ? cause.message : 'Could not load social content.';
 		} finally {
@@ -888,7 +891,8 @@
 
 	onMount(() => {
 		void loadPosts();
-		if (data.starter) focusComposer();
+		if (data.initialPost) openPost(data.initialPost);
+		if (data.starter || data.initialPost) focusComposer();
 	});
 </script>
 
@@ -1339,6 +1343,7 @@
 										<div class="social-instagram-published">
 											<strong>Published {dateLabel(instagramChannel.publishedAt)}</strong>
 											{#if instagramChannel.publishedUrl}
+												<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 												<a href={instagramChannel.publishedUrl} target="_blank" rel="noreferrer"
 													>View live post <span aria-hidden="true">↗</span></a
 												>

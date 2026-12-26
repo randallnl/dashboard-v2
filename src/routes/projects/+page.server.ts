@@ -1,3 +1,5 @@
+import { projectFacts } from '$lib/server/project-readiness';
+import { newYorkDate } from '$lib/public/colab-updates';
 import { memberProjects, assignedSubmissionGroups } from '$lib/server/project-access';
 import { isCompletedProject } from '$lib/project-status';
 import { listOpportunities, taskSignup } from '$lib/server/volunteer-tasks';
@@ -42,6 +44,21 @@ export const load: PageServerLoad = async ({ parent, platform }) => {
 	});
 
 	return {
+		facts:
+			manager && platform?.env.DB
+				? await projectFacts(
+						platform.env.DB,
+						canManageSubmissions,
+						platform.env.SHOPIFY_EVENTS_BLOG_HANDLE || 'upcoming-events'
+					)
+				: {},
+		today: newYorkDate(),
+		now: Date.now(),
+		store: manager
+			? (platform?.env.SHOPIFY_STORE_DOMAIN || 'queerlective.myshopify.com')
+					.replace(/^https?:\/\//, '')
+					.split('.')[0]
+			: '',
 		member: layout.member,
 		manager,
 		canManageSubmissions,

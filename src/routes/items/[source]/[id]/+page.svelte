@@ -1185,8 +1185,8 @@
 								{/if}
 								{#if data.canEdit && data.record.source === 'project'}
 									{#key data.record.id}
-										{#key data.record.id}<DiscordEventPublisher projectId={data.record.id} startDate={recordDate}
-											endDate={recordEndDate} location={recordLocation} existingUrl={data.discordUrl} pending={data.discordPending} hasPoster={!!publicLinkImageUrl || !!recordFields.selectedPosterFileId} alreadyAnnounced={data.discordAnnounced} />{/key}
+										<div id="discord-publish"><DiscordEventPublisher projectId={data.record.id} startDate={recordDate}
+											endDate={recordEndDate} location={recordLocation} existingUrl={data.discordUrl} pending={data.discordPending} hasPoster={!!publicLinkImageUrl || !!recordFields.selectedPosterFileId} alreadyAnnounced={data.discordAnnounced} /></div>
 									{/key}
 								{/if}
 							</div>
